@@ -1,0 +1,28 @@
+{
+  "name": "pdf-utility",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Standalone in-house PDF preparation utility (local-first). Not a Documenso fork.",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@libpdf/core": "^0.5.4",
+    "pdfjs-dist": "^6.5.438",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "typescript": "^5.9.0",
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2"
+  }
+}

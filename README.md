@@ -4,8 +4,13 @@ Standalone, in-house PDF preparation utility. It prepares a document package loc
 (merge, page organization, text, form fields, visual replacement) and either
 downloads the final PDF or hands the prepared PDF to Documenso for signature.
 
-**Status: greenfield — no code yet.** See the [project brief](docs/project-brief.md)
-for the full product direction, safety semantics, milestones, and acceptance checklist.
+**Status: Milestone 1 in progress** — the app shell runs. PDF inputs are loaded, validated,
+ordered, rotated, reordered, removed, extracted, and split entirely in the browser.
+DOCX conversion (Milestone 3), placed text and forms (Milestone 2), and the Documenso
+handoff (Milestone 3) are not built yet.
+
+See the [project brief](docs/project-brief.md) for the full product direction, safety
+semantics, milestones, and acceptance checklist.
 
 ## Product direction
 
@@ -51,6 +56,40 @@ dependency/license review, minimal app shell, API proof-of-concept).
 3 — DOCX conversion and Documenso handoff.
 
 Later — true secure redaction and OCR, as separate projects with dedicated reviews.
+
+## Development
+
+```bash
+npm install        # install dependencies
+npm run dev        # run locally (Vite dev server)
+npm test           # run unit tests
+npm run typecheck  # TypeScript check
+npm run build      # production build into dist/
+```
+
+Stack: TypeScript · React (Vite) · [`@libpdf/core`](https://www.npmjs.com/package/@libpdf/core)
+(PDF load/merge/copy/page operations — MIT) · [`pdfjs-dist`](https://www.npmjs.com/package/pdfjs-dist)
+(page rendering — preview thumbnails, MIT). Local-first: no uploads, no backend.
+
+### What is built (Milestone 1 slice)
+
+- Add one or more PDF files (draggable or pick-file); each file is loaded and validated
+  against @libpdf/core before it enters the working set.
+- Page list with thumbnails (best-effort, falls back to page numbers).
+- Rotate a page 90°; move a page up/down; remove a page.
+- Extract the selected pages into a new PDF.
+- Split at a page boundary into two PDFs.
+- Download the final merged PDF.
+- Client-side limits: 50 MB per file, 150 MB combined, 200 pages total.
+- Clear user-readable errors for malformed, encrypted, or oversized input.
+
+### Not built yet (honest scope)
+
+- DOCX intake — not supported yet (Milestone 3).
+- Add text / AcroForm filling / visual replacement (Milestone 2).
+- Documenso handoff (Milestone 3).
+- Configurable limits UI — limits are constants in `src/lib/limits.ts`.
+- Digital-signature detection UI — the UI warns you that signed PDFs may be invalidated.
 
 ## Non-goals and integration rules
 
