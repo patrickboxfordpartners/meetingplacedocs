@@ -64,7 +64,15 @@ Later — true secure redaction and OCR, as separate projects with dedicated rev
 - Keep the Documenso integration behind a small adapter so authentication and API changes
   do not couple the editor to Documenso internals.
 
-## Visibility
+## Repository
 
-The brief calls for this repository to be private initially. Visibility of this repository
+This project lives in **`patrickboxfordpartners/meetingplacedocs`**.
+
+The project brief (`docs/project-brief.md`) proposed a separate private repository,
+`patrickboxfordpartners/documenso-pdf-tools`. The owner elected to host this project in
+this repository instead. For record, the original brief in `docs/project-brief.md` is
+preserved verbatim; everything in it about the proposed repository is superseded by that
+election.
+
+**Visibility note:** the brief calls for this repository to be private initially. Visibility
 is an owner-controlled setting; do not rely on it being private until it is set.

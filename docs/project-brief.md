@@ -1,3 +1,12 @@
+> **Supersession note (2026-12-12, added while hosting in `patrickboxfordpartners/meetingplacedocs`)**
+>
+> The project brief below was preserved verbatim as provided. Its **proposed repository**
+> (`patrickboxfordpartners/documenso-pdf-tools`, private) and its Milestone-0 instruction
+> to create that repository are **superseded** by the owner's election to host this
+> project in this repository instead. See the top-level README for the current state.
+>
+> ---
+>
 # Standalone PDF Utility — Project Brief
 
 **Proposed repository:** `patrickboxfordpartners/documenso-pdf-tools`
