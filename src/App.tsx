@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { PageItem, Rotation, SourceDoc } from './lib/types';
 import { pageId, reorderPage, rotatePage, removePages, extractPages, splitPages } from './lib/model';
 import { buildPdf, loadSource, clearSourceCache } from './lib/builder';
-import { renderPageToImage } from './lib/thumbnails';
+import { renderPageToImage, clearThumbnails } from './lib/thumbnails';
 import { LIMITS } from './lib/limits';
 
 const SUPPORTED_LABEL = 'PDF';
@@ -22,7 +22,17 @@ function downloadBytes(bytes: Uint8Array, fileName: string) {
 }
 
 /** Renders a placeholder thumb while the canvas is being generated. */
-function PageThumb({ bytes, pageIndex, pageNumber }: { bytes: Uint8Array; pageIndex: number; pageNumber: number }) {
+function PageThumb({
+  cacheKey,
+  bytes,
+  pageIndex,
+  pageNumber,
+}: {
+  cacheKey: string;
+  bytes: Uint8Array;
+  pageIndex: number;
+  pageNumber: number;
+}) {
   const [img, setImg] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
 
@@ -30,7 +40,7 @@ function PageThumb({ bytes, pageIndex, pageNumber }: { bytes: Uint8Array; pageIn
     let cancelled = false;
     setImg(null);
     setFailed(false);
-    renderPageToImage(bytes, pageIndex, 220)
+    renderPageToImage(cacheKey, bytes, pageIndex, 220)
       .then((dataUrl) => {
         if (!cancelled) setImg(dataUrl);
       })
@@ -40,7 +50,7 @@ function PageThumb({ bytes, pageIndex, pageNumber }: { bytes: Uint8Array; pageIn
     return () => {
       cancelled = true;
     };
-  }, [bytes, pageIndex]);
+  }, [cacheKey, bytes, pageIndex]);
 
   return (
     <div className="thumb">
@@ -147,6 +157,7 @@ export default function App() {
     setPages([]);
     setSelectedIds(new Set());
     clearSourceCache();
+    void clearThumbnails();
     setErrors([]);
   }
 
@@ -301,7 +312,12 @@ export default function App() {
               return (
                 <div key={page.id} className={`page-tile${selectedIds.has(page.id) ? ' selected' : ''}`}>
                   {source ? (
-                    <PageThumb bytes={source.bytes} pageIndex={page.sourceIndex} pageNumber={index + 1} />
+                    <PageThumb
+                      cacheKey={source.id}
+                      bytes={source.bytes}
+                      pageIndex={page.sourceIndex}
+                      pageNumber={index + 1}
+                    />
                   ) : (
                     <div className="thumb thumb-fallback">
                       <span className="glyph">📄</span>

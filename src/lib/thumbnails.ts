@@ -4,7 +4,15 @@
  * This module is intentionally isolated: if the PDF.js worker or rendering fails
  * (e.g. the environment lacks canvas), callers should fall back to page-number
  * chips rather than crash. Everything about the app must work without it.
+ *
+ * Two rules keep this safe:
+ *  - PDF.js transfers (detaches) the `ArrayBuffer` it is handed — never pass the
+ *    stored source bytes directly, or every later read of the source goes empty.
+ *  - One PDF.js document per source, shared across its pages, instead of one
+ *    document per page (which is both slow and detaches the buffer).
  */
+
+import type { PDFDocumentLoadingTask, PDFDocumentProxy } from 'pdfjs-dist';
 
 let workerConfigured = false;
 
@@ -20,35 +28,82 @@ async function loadPdfJs() {
   return pdfjs;
 }
 
+type CachedDoc = {
+  doc: PDFDocumentProxy;
+  loadingTask: PDFDocumentLoadingTask;
+};
+
+const docCache = new Map<string, Promise<CachedDoc>>();
+
+async function loadDoc(cacheKey: string, bytes: Uint8Array): Promise<CachedDoc> {
+  const pdfjs = await loadPdfJs();
+  // Make a private copy of the bytes BEFORE handing anything to PDF.js.
+  // TypedArray data is transferred to the worker/loopback port, which would
+  // detach the shared source buffer and poison every later use of it.
+  const data = new Uint8Array(bytes);
+  const loadingTask = pdfjs.getDocument({ data, useSystemFonts: true });
+  const doc = await loadingTask.promise;
+  return { doc, loadingTask };
+}
+
+async function getDoc(cacheKey: string, bytes: Uint8Array): Promise<PDFDocumentProxy> {
+  let pending = docCache.get(cacheKey);
+  if (!pending) {
+    pending = loadDoc(cacheKey, bytes);
+    docCache.set(cacheKey, pending);
+    // If the document cannot be loaded, drop the cached entry so a retry is
+    // possible. Identity check guards against deleting a newer entry.
+    pending.catch(() => {
+      if (docCache.get(cacheKey) === pending) docCache.delete(cacheKey);
+    });
+  }
+  const { doc } = await pending;
+  return doc;
+}
+
 /**
- * Render one page to a canvas. Returns a PNG data URL suitable for an <img>.
- * Throws on failure — callers should catch and fall back.
+ * Render one page to a data URL. Throws on failure — callers should catch and
+ * fall back to a page-number chip.
+ *
+ * @param cacheKey Stable key for the source (e.g. source.id) — enables the
+ *   per-source document cache.
+ * @param bytes Source bytes. Never detached, never destroyed.
+ * @param pageIndex Zero-based page index.
+ * @param targetWidth Approximate target render width in CSS pixels.
  */
 export async function renderPageToImage(
+  cacheKey: string,
   bytes: Uint8Array,
   pageIndex: number,
   targetWidth: number
 ): Promise<string> {
-  const pdfjs = await loadPdfJs();
-  const loadingTask = pdfjs.getDocument({
-    data: bytes,
-    useSystemFonts: true,
-  });
-  const pdf = await loadingTask.promise;
-  try {
-    const page = await pdf.getPage(pageIndex + 1);
-    const baseViewport = page.getViewport({ scale: 1 });
-    const scale = targetWidth / baseViewport.width;
-    const viewport = page.getViewport({ scale });
+  const doc = await getDoc(cacheKey, bytes);
+  const page = await doc.getPage(pageIndex + 1);
+  const baseViewport = page.getViewport({ scale: 1 });
+  const scale = targetWidth / baseViewport.width;
+  const viewport = page.getViewport({ scale });
 
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.floor(viewport.width);
-    canvas.height = Math.floor(viewport.height);
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.floor(viewport.width);
+  canvas.height = Math.floor(viewport.height);
 
-    // pdfjs-dist 6: RenderParameters requires `canvas` and `viewport`.
-    await page.render({ canvas, viewport }).promise;
-    return canvas.toDataURL('image/png');
-  } finally {
-    await loadingTask.destroy();
-  }
+  // pdfjs-dist 6: RenderParameters requires `canvas` and `viewport`.
+  await page.render({ canvas, viewport }).promise;
+  return canvas.toDataURL('image/png');
+}
+
+/** Destroy every cached PDF.js document (e.g. when all sources are cleared). */
+export async function clearThumbnails(): Promise<void> {
+  const entries = [...docCache.values()];
+  docCache.clear();
+  await Promise.allSettled(
+    entries.map(async (pending) => {
+      try {
+        const { loadingTask } = await pending;
+        await loadingTask.destroy();
+      } catch {
+        // Already rejected/destroyed — nothing to clean up.
+      }
+    })
+  );
 }

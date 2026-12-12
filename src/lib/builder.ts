@@ -12,7 +12,7 @@ export async function loadSource(fileName: string, bytes: Uint8Array): Promise<S
   let pdf: PDF;
   try {
     pdf = await PDF.load(bytes);
-  } catch (err) {
+  } catch {
     throw new Error(
       `Could not open "${fileName}". The file may be malformed, corrupt, or not a PDF at all.`
     );
@@ -24,15 +24,29 @@ export async function loadSource(fileName: string, bytes: Uint8Array): Promise<S
     );
   }
 
-  const pageCount = pdf.getPageCount();
+  let pageCount: number;
+  try {
+    pageCount = pdf.getPageCount();
+  } catch {
+    throw new Error(
+      `Could not read the page count of "${fileName}". The file may be malformed or corrupt.`
+    );
+  }
   if (pageCount < 1) {
     throw new Error(`"${fileName}" has no pages.`);
   }
 
-  const pageRotations: Rotation[] = [];
-  for (let i = 0; i < pageCount; i++) {
-    const page = pdf.getPage(i);
-    pageRotations.push(page ? clampRotation(page.rotation) : 0);
+  let pageRotations: Rotation[];
+  try {
+    pageRotations = [];
+    for (let i = 0; i < pageCount; i++) {
+      const page = pdf.getPage(i);
+      pageRotations.push(page ? clampRotation(page.rotation) : 0);
+    }
+  } catch {
+    throw new Error(
+      `Could not read the pages of "${fileName}". The file may be malformed or corrupt.`
+    );
   }
 
   return {
@@ -57,7 +71,13 @@ async function loadedSource(sources: SourceDoc[], id: string): Promise<PDF> {
   if (cached) return cached;
   const source = sources.find((s) => s.id === id);
   if (!source) throw new Error(`Input missing source "${id}".`);
-  const promise = PDF.load(source.bytes);
+  const promise = PDF.load(source.bytes).catch(() => {
+    // This should not normally happen — loadSource already verified this file —
+    // but if it does, surface a readable message instead of a raw parse error.
+    throw new Error(
+      `Could not open "${source.name}" while building the output PDF.`
+    );
+  });
   sourceCache.set(id, promise);
   return promise;
 }
