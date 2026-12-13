@@ -1,6 +1,6 @@
 # Outbound signing — milestone acceptance checklists
 
-**Status: A–B SIGNED OFF 2026-12-13 — C NOT STARTED.** Phase-by-phase acceptance criteria for
+**Status: A–B SIGNED OFF 2026-12-13 — C BUILT, PENDING OWNER SIGN-OFF.** Phase-by-phase acceptance criteria for
 the outbound signing milestone. Each phase is gated by its own criteria: a phase is
 complete only when every item in it is met and verified, and no later phase is started
 before the prior phase is signed off.
@@ -87,6 +87,8 @@ Acceptance:
 - ☐ Test coverage for: render, confirm → completion, double-completion rejection, expiry fail-closed, hard-delete.
 
 Explicitly out of scope for C: the email-back to the sender, rate limits beyond Phase B caps.
+
+**Built 2026-12-13 (branch tip 74cf841); NOT signed off by the owner yet.** 26 new tests (120 total); the preview deployment is READY with 5 functions (`send`, `uploads`, `documents`, `complete`, `sweep`) and the daily sweep cron. Live signing flow remains deployment-time verification: live Postmark delivery, Blob lifecycle, the sweep firing.
 
 ---
 
