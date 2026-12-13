@@ -3,6 +3,8 @@ import {
   rectFromFractions,
   clampChipFractions,
   isValidPlacementRect,
+  displayFrame,
+  displayToContent,
 } from '../src/lib/signature-placement';
 
 /**
@@ -113,5 +115,61 @@ describe('isValidPlacementRect', () => {
 
   it('accepts edge-touching rects within tolerance', () => {
     expect(isValidPlacementRect({ x: 0, y: 0, width: 612, height: 792 }, 612, 792)).toBe(true);
+  });
+  it('measures the page from its lower-left corner when that is not the origin', () => {
+    // A 400x600 crop box whose lower-left corner sits at (100, 100).
+    expect(isValidPlacementRect({ x: 380, y: 600, width: 110, height: 90 }, 400, 600, 100, 100)).toBe(true);
+    expect(isValidPlacementRect({ x: 10, y: 10, width: 80, height: 80 }, 400, 600, 100, 100)).toBe(false);
+  });
+});
+
+describe('displayFrame', () => {
+  const rect = { x: 100, y: 200, width: 60, height: 240 };
+
+  it('keeps the rect as it is on an unrotated page', () => {
+    expect(displayFrame(rect, 0)).toEqual({ cx: 130, cy: 320, width: 60, height: 240, angle: 0 });
+  });
+
+  it('swaps the displayed width and height on quarter turns', () => {
+    expect(displayFrame(rect, 90)).toMatchObject({ width: 240, height: 60, angle: 90 });
+    expect(displayFrame(rect, 270)).toMatchObject({ width: 240, height: 60, angle: 270 });
+    expect(displayFrame(rect, 180)).toMatchObject({ width: 60, height: 240, angle: 180 });
+  });
+
+  it('normalizes rotations outside 0..270', () => {
+    expect(displayFrame(rect, 450).angle).toBe(90);
+    expect(displayFrame(rect, -90).angle).toBe(270);
+  });
+});
+
+describe('displayToContent', () => {
+  const rect = { x: 100, y: 200, width: 60, height: 240 };
+  // "Below the frame" as the viewer sees it, per page rotation.
+  const below = (rotation: number) => {
+    const frame = displayFrame(rect, rotation);
+    return displayToContent(frame, 0, -frame.height / 2 - 10);
+  };
+
+  it('puts a point under the frame at lower y on an unrotated page', () => {
+    expect(below(0)).toEqual({ x: 130, y: 190 });
+  });
+
+  it('puts it to the right in content space on a 90° page', () => {
+    // A 90° page is shown turned clockwise: content +x points down on screen.
+    expect(below(90)).toEqual({ x: 170, y: 320 });
+  });
+
+  it('puts it above in content space on a 180° page', () => {
+    expect(below(180)).toEqual({ x: 130, y: 450 });
+  });
+
+  it('puts it to the left in content space on a 270° page', () => {
+    expect(below(270)).toEqual({ x: 90, y: 320 });
+  });
+
+  it('maps the displayed left edge onto the matching content edge', () => {
+    const frame = displayFrame(rect, 90);
+    // Displayed left = content bottom on a 90° page.
+    expect(displayToContent(frame, -frame.width / 2, 0)).toEqual({ x: 130, y: 200 });
   });
 });

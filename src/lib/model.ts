@@ -62,5 +62,3 @@ export function splitPages(
   const n = Math.max(0, Math.min(splitAfterCount, pages.length));
   return { first: pages.slice(0, n), second: pages.slice(n) };
 }
-
-export const hasPages = (pages: PageItem[]): boolean => pages.length > 0;

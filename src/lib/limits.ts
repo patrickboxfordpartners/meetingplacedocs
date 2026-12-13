@@ -5,6 +5,5 @@
 export const LIMITS = {
   maxFileBytes: 50 * 1024 * 1024, // 50 MB per file
   maxCombinedBytes: 150 * 1024 * 1024, // 150 MB combined
-  maxPagesPerFile: 100,
   maxTotalPages: 200,
 } as const;

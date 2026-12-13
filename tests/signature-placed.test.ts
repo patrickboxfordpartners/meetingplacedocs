@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { deflateSync, crc32 } from 'node:zlib';
-import { PDF } from '@libpdf/core';
+import { PDF, PdfArray, PdfNumber } from '@libpdf/core';
 import { signPdf, type SignSpec } from '../src/lib/signing';
 
 /**
@@ -209,5 +209,50 @@ describe('signPdf with placement', () => {
     const reloaded = await PDF.load(result.bytes);
     const form = await reloaded.getForm();
     expect(form?.getSignatureFields().filter((f) => f.isSigned()) ?? []).toHaveLength(1);
+  }, 30_000);
+  it.skipIf(!opensslAvailable)('signs a placement on rotated pages', async () => {
+    const pdf = PDF.create();
+    for (const rotation of [90, 180, 270] as const) {
+      pdf.addPage({ width: 612, height: 792 }).setRotation(rotation);
+    }
+    const rotated = await pdf.save();
+
+    const result = await signPdf(
+      rotated,
+      spec({
+        signerName: 'Test Signer',
+        signaturePng: PNG_FIXTURE,
+        placements: [
+          // Tall in content space = wide as displayed on the quarter-turned pages.
+          { pageIndex: 0, rect: { x: 300, y: 100, width: 80, height: 240 } },
+          { pageIndex: 1, rect: { x: 50, y: 300, width: 220, height: 90 } },
+          { pageIndex: 2, rect: { x: 300, y: 100, width: 80, height: 240 } },
+        ],
+      })
+    );
+
+    const reloaded = await PDF.load(result.bytes);
+    expect(reloaded.getPages().map((p) => p.rotation)).toEqual([90, 180, 270]);
+    const form = await reloaded.getForm();
+    expect(form?.getSignatureFields().filter((f) => f.isSigned()) ?? []).toHaveLength(1);
+  }, 30_000);
+
+  it.skipIf(!opensslAvailable)('checks placements against a crop box that does not start at the origin', async () => {
+    const pdf = PDF.create();
+    const page = pdf.addPage({ width: 612, height: 792 });
+    page.dict.set('CropBox', new PdfArray([100, 100, 500, 700].map((n) => PdfNumber.of(n))));
+    const cropped = await pdf.save();
+
+    // Inside the visible 400x600 area, in the top-right corner.
+    const inside = await signPdf(
+      cropped,
+      spec({ placements: [{ pageIndex: 0, rect: { x: 380, y: 600, width: 110, height: 90 } }] })
+    );
+    expect(inside.level).toBe('B-B');
+
+    // Inside the media box but cropped away, so it would never be seen.
+    await expect(
+      signPdf(cropped, spec({ placements: [{ pageIndex: 0, rect: { x: 10, y: 10, width: 80, height: 80 } }] }))
+    ).rejects.toThrow(/not inside the page/i);
   }, 30_000);
 });

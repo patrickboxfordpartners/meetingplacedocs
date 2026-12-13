@@ -71,24 +71,24 @@ export async function getSharedDocument(cacheKey: string, bytes: Uint8Array): Pr
 }
 
 /**
- * Destroy every cached PDF.js document whose key starts with `prefix` and
- * drop its cache entry. Safe to call with a prefix that matches nothing.
+ * Destroy the cached PDF.js document stored under `cacheKey` and drop its
+ * cache entry. Safe to call with a key that matches nothing.
  */
-export async function clearDocumentsByPrefix(prefix: string): Promise<void> {
-  const keys = [...docCache.keys()].filter((k) => k.startsWith(prefix));
-  await Promise.allSettled(
-    keys.map(async (key) => {
-      const pending = docCache.get(key);
-      if (!pending) return;
-      docCache.delete(key);
-      try {
-        const { loadingTask } = await pending;
-        await loadingTask.destroy();
-      } catch {
-        // Already rejected/destroyed — nothing to clean up.
-      }
-    })
-  );
+export async function releaseDocument(cacheKey: string): Promise<void> {
+  const pending = docCache.get(cacheKey);
+  if (!pending) return;
+  docCache.delete(cacheKey);
+  try {
+    const { loadingTask } = await pending;
+    await loadingTask.destroy();
+  } catch {
+    // Already rejected/destroyed — nothing to clean up.
+  }
+}
+
+/** Device pixels per CSS pixel to render at, capped so large pages stay cheap. */
+export function renderDensity(): number {
+  return Math.min(Math.max(globalThis.devicePixelRatio || 1, 1), 2);
 }
 
 /**
@@ -100,18 +100,22 @@ export async function clearDocumentsByPrefix(prefix: string): Promise<void> {
  * @param bytes Source bytes. Never detached, never destroyed.
  * @param pageIndex Zero-based page index.
  * @param targetWidth Approximate target render width in CSS pixels.
+ * @param rotation Absolute rotation to render at. Defaults to the rotation
+ *   stored in the source page.
  */
 export async function renderPageToImage(
   cacheKey: string,
   bytes: Uint8Array,
   pageIndex: number,
-  targetWidth: number
+  targetWidth: number,
+  rotation?: number
 ): Promise<string> {
   const doc = await getDoc(cacheKey, bytes);
   const page = await doc.getPage(pageIndex + 1);
-  const baseViewport = page.getViewport({ scale: 1 });
-  const scale = targetWidth / baseViewport.width;
-  const viewport = page.getViewport({ scale });
+  const turn = rotation === undefined ? {} : { rotation };
+  const baseViewport = page.getViewport({ scale: 1, ...turn });
+  const scale = (targetWidth * renderDensity()) / baseViewport.width;
+  const viewport = page.getViewport({ scale, ...turn });
 
   const canvas = document.createElement('canvas');
   canvas.width = Math.floor(viewport.width);
@@ -121,7 +125,6 @@ export async function renderPageToImage(
   await page.render({ canvas, viewport }).promise;
   return canvas.toDataURL('image/png');
 }
-
 /** Destroy every cached PDF.js document (e.g. when all sources are cleared). */
 export async function clearThumbnails(): Promise<void> {
   const entries = [...docCache.values()];

@@ -16,15 +16,14 @@
  *    a snapshot — re-sign after further edits.
  */
 import { PDF, P12Signer, HttpTimestampAuthority } from '@libpdf/core';
-import type { PlacementRect } from './signature-placement';
+import { isValidPlacementRect, type PlacementRect } from './signature-placement';
+import { drawPlacedSignature } from './signature-draw';
 
 /** A single page placement: 0-based page index + unrotated content-space rect */
 export interface Placement {
   pageIndex: number;
   rect: PlacementRect;
 }
-import { isValidPlacementRect } from './signature-placement';
-import { drawPlacedSignature } from './signature-draw';
 
 export interface SignSpec {
   /** .p12/.pfx file contents */
@@ -117,7 +116,7 @@ export async function signPdf(sourceBytes: Uint8Array, spec: SignSpec): Promise<
         );
       }
       const box = page.getCropBox();
-      if (!isValidPlacementRect(p.rect, box.width, box.height)) {
+      if (!isValidPlacementRect(p.rect, box.width, box.height, box.x, box.y)) {
         throw new Error(
           'Signature placement is not inside the page — pick a larger area on the page.'
         );

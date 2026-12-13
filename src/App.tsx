@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import type { PageItem, Rotation, SourceDoc } from './lib/types';
 import { pageId, reorderPage, rotatePage, removePages, extractPages, splitPages } from './lib/model';
-import { buildPdf, loadSource, clearSourceCache } from './lib/builder';
-import { renderPageToImage, clearThumbnails } from './lib/thumbnails';
+import { buildPdf, loadSource, clearSourceCache, forgetSource } from './lib/builder';
+import { renderPageToImage, clearThumbnails, releaseDocument } from './lib/thumbnails';
 import { LIMITS } from './lib/limits';
 import { signPdf } from './lib/signing';
 import SignOverlay, { type SignPlacement } from './components/SignOverlay';
-import { clearDocumentsByPrefix } from './lib/thumbnails';
 
 const SUPPORTED_LABEL = 'PDF';
+const MB = 1024 * 1024;
 
 function downloadBytes(bytes: Uint8Array, fileName: string) {
   const ab = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
@@ -30,30 +30,35 @@ function PageThumb({
   bytes,
   pageIndex,
   pageNumber,
+  rotation,
 }: {
   cacheKey: string;
   bytes: Uint8Array;
   pageIndex: number;
   pageNumber: number;
+  rotation: Rotation;
 }) {
   const [img, setImg] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
 
+  // The previous image stays up while a rotated one renders, so rotating
+  // does not flash the loading placeholder.
   useEffect(() => {
     let cancelled = false;
-    setImg(null);
     setFailed(false);
-    renderPageToImage(cacheKey, bytes, pageIndex, 220)
+    renderPageToImage(cacheKey, bytes, pageIndex, 220, rotation)
       .then((dataUrl) => {
         if (!cancelled) setImg(dataUrl);
       })
       .catch(() => {
-        if (!cancelled) setFailed(true);
+        if (cancelled) return;
+        setImg(null);
+        setFailed(true);
       });
     return () => {
       cancelled = true;
     };
-  }, [cacheKey, bytes, pageIndex]);
+  }, [cacheKey, bytes, pageIndex, rotation]);
 
   return (
     <div className="thumb">
@@ -86,6 +91,7 @@ export default function App() {
   const [signLocation, setSignLocation] = useState('');
   const [signTsaUrl, setSignTsaUrl] = useState('');
   const [signingBusy, setSigningBusy] = useState(false);
+  const [signError, setSignError] = useState<string | null>(null);
   const [signatureResult, setSignatureResult] = useState<{
     level: string;
     reason?: string;
@@ -105,6 +111,20 @@ export default function App() {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const selectedList = extractPages(pages, selectedIds);
+
+  // A file dropped outside the drop zone would make the browser navigate to
+  // it, throwing away the whole working set.
+  useEffect(() => {
+    const block = (e: DragEvent) => {
+      if (e.dataTransfer?.types.includes('Files')) e.preventDefault();
+    };
+    window.addEventListener('dragover', block);
+    window.addEventListener('drop', block);
+    return () => {
+      window.removeEventListener('dragover', block);
+      window.removeEventListener('drop', block);
+    };
+  }, []);
 
   const currentSplitTargets = (() => {
     if (pages.length < 2) return null;
@@ -137,12 +157,12 @@ export default function App() {
         continue;
       }
       if (file.size > LIMITS.maxFileBytes) {
-        newErrors.push(`"${name}" is ${(file.size / 1024 / 1024).toFixed(1)} MB — the per-file limit is ${LIMITS.maxFileBytes / 1024 / 1024} MB.`);
+        newErrors.push(`"${name}" is ${(file.size / MB).toFixed(1)} MB — the per-file limit is ${LIMITS.maxFileBytes / MB} MB.`);
         continue;
       }
       // Reject as soon as the combined input would exceed the limit.
       if (projectedBytes + file.size > LIMITS.maxCombinedBytes) {
-        newErrors.push(`"${name}" would exceed the combined input limit (${LIMITS.maxCombinedBytes / 1024 / 1024} MB).`);
+        newErrors.push(`"${name}" would exceed the combined input limit (${LIMITS.maxCombinedBytes / MB} MB).`);
         continue;
       }
 
@@ -195,7 +215,8 @@ export default function App() {
   // --- Signing state (in-memory only — never persisted, never uploaded) ---
   function resetSignPanel() {
     setSignOpen(false);
-    void clearDocumentsByPrefix(`prepared-${previewNonce}`);
+    void releaseDocument(`prepared-${previewNonce}`);
+    setSignError(null);
     setSignCertFile(null);
     setSignPassword('');
     setSignReason('');
@@ -233,10 +254,14 @@ export default function App() {
   }
 
   function closeSigning() {
+    // Closing mid-signature would drop the prepared bytes while they are
+    // still being signed.
+    if (signingBusy) return;
     setSignOpen(false);
+    setSignError(null);
     // Clear the prepared-document cache for this build (it is re-built on
     // the next open). The page list itself is untouched.
-    void clearDocumentsByPrefix(`prepared-${previewNonce}`);
+    void releaseDocument(`prepared-${previewNonce}`);
     setPreparedBytes(null);
     setPreparedPageCount(0);
     setBuildingPreview(false);
@@ -246,10 +271,11 @@ export default function App() {
   async function handleSignAndDownload() {
     if (!signCertFile || Object.keys(placements).length === 0 || !preparedBytes || signingBusy) return;
     if (signatureStrokes === 0) {
-      setErrors(['Draw your signature before signing.']);
+      setSignError('Draw your signature before signing.');
       return;
     }
     setSigningBusy(true);
+    setSignError(null);
     try {
       const p12Bytes = new Uint8Array(await signCertFile.arrayBuffer());
       const result = await signPdf(preparedBytes, {
@@ -269,10 +295,12 @@ export default function App() {
         location: result.location,
         signedAt: result.signedAt,
       });
+      setErrors([]);
       // Clear the password and certificate from memory state immediately.
       resetSignPanel();
     } catch (err) {
-      setErrors([(err as Error)?.message ?? 'Failed to sign the PDF.']);
+      // Shown inside the signing dialog: the page-level banner sits behind it.
+      setSignError((err as Error)?.message ?? 'Failed to sign the PDF.');
     } finally {
       setSigningBusy(false);
     }
@@ -299,7 +327,19 @@ export default function App() {
   }
 
   function handleRemove(id: string) {
-    setPages((prev) => removePages(prev, new Set([id])));
+    const next = removePages(pages, new Set([id]));
+    setPages(next);
+    // A source with no pages left is released, so it stops counting toward
+    // the combined-size limit and the source count.
+    const live = new Set(next.map((p) => p.sourceId));
+    const orphaned = sources.filter((s) => !live.has(s.id));
+    if (orphaned.length > 0) {
+      setSources((prev) => prev.filter((s) => live.has(s.id)));
+      for (const s of orphaned) {
+        forgetSource(s.id);
+        void releaseDocument(s.id);
+      }
+    }
     setSignatureResult(null);
     setSelectedIds((prev) => {
       const next = new Set(prev);
@@ -395,6 +435,19 @@ export default function App() {
         </div>
       )}
 
+      {signatureResult && (
+        <div className="banner ok" role="status">
+          <span className="icon">✓</span>
+          <span>
+            <strong>Signed PDF downloaded</strong> — PAdES {signatureResult.level}
+            {signatureResult.reason ? ` · reason: ${signatureResult.reason}` : ''}
+            {signatureResult.location ? ` · location: ${signatureResult.location}` : ''} · signed at{' '}
+            {signatureResult.signedAt.toLocaleString()}. The signed file is a snapshot: any further
+            edit invalidates this signature — re-sign after further edits.
+          </span>
+        </div>
+      )}
+
       <main className="main">
         <DropZone
           dragOver={dragOver}
@@ -438,6 +491,7 @@ export default function App() {
                       bytes={source.bytes}
                       pageIndex={page.sourceIndex}
                       pageNumber={index + 1}
+                      rotation={page.rotation}
                     />
                   ) : (
                     <div className="thumb thumb-fallback">
@@ -504,19 +558,6 @@ export default function App() {
         )}
       </main>
 
-      {signatureResult && (
-        <div className="banner ok" role="note">
-          <span className="icon">✓</span>
-          <span>
-            <strong>Signed PDF downloaded</strong> — PAdES {signatureResult.level}
-            {signatureResult.reason ? ` · reason: ${signatureResult.reason}` : ''}
-            {signatureResult.location ? ` · location: ${signatureResult.location}` : ''} · signed at{' '}
-            {signatureResult.signedAt.toLocaleString()}. The signed file is a snapshot: any further
-            edit invalidates this signature — re-sign after further edits.
-          </span>
-        </div>
-      )}
-
       {signOpen && (
         <SignOverlay
           preparedBytes={preparedBytes}
@@ -525,6 +566,7 @@ export default function App() {
           building={buildingPreview}
           buildError={previewError}
           signingBusy={signingBusy}
+          signError={signError}
           strokes={signatureStrokes}
           signatureDataUrl={signatureDataUrl}
           signCertFile={signCertFile}
@@ -633,6 +675,8 @@ function DropZone({
       }}
       onDragLeave={(e) => {
         preventDefaults(e);
+        // Moving onto a child element also fires dragleave on the zone.
+        if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
         setDragOver(false);
       }}
       onDrop={(e) => {
@@ -658,7 +702,8 @@ function DropZone({
         }}
       />
       <p className="drop-hint">
-        DOCX, images, and other formats are not supported yet. Limits: 50 MB per file, 150 MB total.
+        DOCX, images, and other formats are not supported yet. Limits: {LIMITS.maxFileBytes / MB} MB per
+        file, {LIMITS.maxCombinedBytes / MB} MB total.
       </p>
     </div>
   );
