@@ -26,7 +26,7 @@ Constraints carried throughout:
 - Documents never leave the device without an explicit sender action.
 - One recipient per request. First completion → sender emailed.
 - Tracked link delivery (not a plain attachment). Visual-only artifact: frame + drawing + meta line, never presented as certified.
-- SMTP adapter behind an env-configured seam; no committed production provider identity.
+- Connection entered per send (Postmark first); email adapter behind an env-configured seam; no committed production provider identity.
 - Ephemeral storage with a hard TTL and hard delete, never in logs/telemetry/git.
 
 ---
@@ -52,12 +52,13 @@ Owners: owner (confirm), agent (apply edits).
 Acceptance:
 
 - ☐ A **Send for signatures** action appears next to the existing actions; it is never a side effect of preparing.
-- ☐ The consent sheet states plainly: *"the document copy and your recipient's address will be handled server-side until this request completes or expires"* — with the recipient and the fact the document leaves the device spelled out, with cancel/back to prep.
+- ☐ The consent sheet states plainly: *"the document copy, your recipient's address, and your email provider connection will be handled server-side until this request completes or expires"* — with the recipient and the fact the document (and the connection) leaves the device spelled out, with cancel/back to prep.
+- ☐ The consent sheet has a **Connect email provider** section: provider picker (Postmark first), provider-specific credential inputs, and provider error handling; empty/invalid input never sends.
 - ☐ Consent sheet requires a valid recipient email and optional message; empty/invalid input never sends.
-- ☐ `POST /send` routes the request to a small outbound module; the request record holds (unguessable session id, recipient, message, uploaded document reference, send timestamp, TTL, completed-state).
-- ☐ Sender address is never logged beyond the send/complete lifecycle; no document bytes in logs or telemetry.
+- ☐ `POST /send` routes the request to a small outbound module; the request record holds (unguessable session id, recipient, message, email connection, uploaded document reference, send timestamp, TTL, completed-state). Connection credentials live in the record only and are deleted with it.
+- ☐ Sender address is never logged beyond the send/complete lifecycle; no document bytes, no addresses, no credentials in logs or telemetry.
 - ☐ Documents stored server-side use the ephemeral store with a default 24h TTL and are retrievable ONLY by the signing view through the tracked session id (never by listing or guessing).
-- ☐ An email adapter seam exists (`sendEmail` interface), one provider implemented (SMTP, env-configured), no production identity in the repo.
+- ☐ An email adapter seam exists (`sendEmail` interface, provider-scoped); Postmark implemented (fetch-based, no committed production identity); other providers (SMTP, Google Workspace) land later behind the same seam.
 - ☐ `send` produces a failure result, not a silent loss, when transport fails; the UI surfaces a user-readable error.
 - ☐ Server-side request caps are enforced (document size ≤ 50 MB, page count ≤ 200) — the browser is not the boundary here.
 - ☐ Browser-side send failure paths (unparseable file, un-preparable document) are honest — error, don't pretend a send happened.
@@ -127,7 +128,7 @@ Explicitly out of scope for D: multi-recipient orchestration, certified/PAdES ar
 
 - One recipient per request. First completion → sender emailed.
 - Tracked link delivery, not a plain attachment.
-- SMTP adapter env-configured; no committed production provider identity.
+- Connection entered per send (Postmark first); email adapter env-configured; no committed production provider identity.
 - 24h TTL (or shorter), hard delete on completion or expiry, and sweep job.
 - Consent sheet copy: *the document copy and your recipient's address will be handled server-side until this request completes or expires*.
 - Failure notification: explicit failure email, with reason.
