@@ -16,6 +16,15 @@
  *    a snapshot — re-sign after further edits.
  */
 import { PDF, P12Signer, HttpTimestampAuthority } from '@libpdf/core';
+import type { PlacementRect } from './signature-placement';
+
+/** A single page placement: 0-based page index + unrotated content-space rect */
+export interface Placement {
+  pageIndex: number;
+  rect: PlacementRect;
+}
+import { isValidPlacementRect } from './signature-placement';
+import { drawPlacedSignature } from './signature-draw';
 
 export interface SignSpec {
   /** .p12/.pfx file contents */
@@ -30,6 +39,17 @@ export interface SignSpec {
   tsaUrl?: string;
   /** Signing time written to the signature. Defaults to now. */
   signingTime?: Date;
+  /**
+   * Where the visible signature appearance is drawn — one entry per page the
+   * user placed the signature on (optional). When set, a framed signature box
+   * is drawn on each specified page, exactly where the user placed it,
+   * immediately BEFORE the PAdES signature is applied.
+   */
+  placements?: Placement[];
+  /** Signer name shown in the drawn appearance's meta line */
+  signerName?: string;
+  /** Drawn signature image (PNG bytes, transparent) — drawn inside the frame */
+  signaturePng?: Uint8Array;
 }
 
 export interface SignResult {
@@ -85,6 +105,40 @@ export async function signPdf(sourceBytes: Uint8Array, spec: SignSpec): Promise<
   const reason = spec.reason?.trim() || undefined;
   const location = spec.location?.trim() || undefined;
   const signingTime = spec.signingTime ?? new Date();
+
+  // Draw the visible signature appearance first — the drawn content is then
+  // covered by the PAdES signature, which is what keeps the artifact honest.
+  if (spec.placements && spec.placements.length > 0) {
+    for (const p of spec.placements) {
+      const page = pdf.getPage(p.pageIndex);
+      if (!page) {
+        throw new Error(
+          `Signature placement targets page ${p.pageIndex + 1}, which does not exist.`
+        );
+      }
+      const box = page.getCropBox();
+      if (!isValidPlacementRect(p.rect, box.width, box.height)) {
+        throw new Error(
+          'Signature placement is not inside the page — pick a larger area on the page.'
+        );
+      }
+      try {
+        await drawPlacedSignature(pdf, {
+          pageIndex: p.pageIndex,
+          rect: p.rect,
+          signerName: spec.signerName?.trim() || undefined,
+          signerDate: signingTime,
+          signaturePng: spec.signaturePng,
+        });
+      } catch (err) {
+        throw new Error(
+          `Could not draw the signature on page ${p.pageIndex + 1}: ${
+            (err as Error)?.message ?? 'unknown drawing error'
+          }. Draw your signature again and try once more.`
+        );
+      }
+    }
+  }
 
   let signResult;
   try {

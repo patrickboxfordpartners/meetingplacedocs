@@ -84,11 +84,16 @@ Stack: TypeScript · React (Vite) · [`@libpdf/core`](https://www.npmjs.com/pack
 - Download the final merged PDF.
 - Client-side limits: 50 MB per file, 150 MB combined, 200 pages total.
 - Clear user-readable errors for malformed, encrypted, or oversized input.
-- Sign the prepared PDF locally with a local identity certificate (.p12/.pfx) and download the
-  signed artifact: PAdES B-B by default; with an optional RFC 3161 timestamp-authority URL for
-  a trusted timestamp (PAdES B-T). The certificate and password stay in the browser; nothing is
-  uploaded. Any edit after signing invalidates the signature — the signed file is a snapshot and
-  must be re-signed after further edits.
+- Sign the prepared PDF locally with a local identity certificate (.p12/.pfx) — in the browser,
+  right here, no external service. The signing flow opens as a prompt with a live preview of the
+  prepared PDF; you draw your signature, drag it onto any page where it should appear (one
+  placement per page), and the drawn signature is placed exactly there on each page you marked. The signed file carries a PAdES
+  B-B signature by default, or PAdES B-T with an optional RFC 3161 timestamp-authority URL.
+  The certificate and password stay in the browser; only a signature digest leaves the browser
+  when a TSA URL is chosen (the same local-first rule — no uploads). Any edit after signing
+  invalidates the signature — the signed file is a snapshot and must be re-signed after further
+  edits. The visible drawn signature is a presentation marker, not a cryptographic guarantee;
+  the PAdES signature is what authenticates the file.
 
 ### Not built yet (honest scope)
 
