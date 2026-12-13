@@ -534,7 +534,7 @@ export default function App() {
               disabled={signingBusy || !signCertFile}
               onClick={handleSignAndDownload}
             >
-              {signingBusy ? 'Signing…' : 'Sign &amp; download'}
+              {signingBusy ? 'Signing…' : 'Sign & download'}
             </button>
             <button className="btn" onClick={resetSignPanel}>
               Cancel
@@ -574,7 +574,7 @@ export default function App() {
           disabled={pages.length === 0 || busy}
           onClick={() => setSignOpen((v) => !v)}
         >
-          {signOpen ? 'Close signing' : 'Sign &amp; download'}
+          {signOpen ? 'Close signing' : 'Sign & download'}
         </button>
         <button className="btn primary" disabled={pages.length === 0 || busy} onClick={handleDownloadFinal}>
           {busy ? 'Building…' : 'Download final PDF'}
