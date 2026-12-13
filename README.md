@@ -1,23 +1,23 @@
 # PDF Utility
 
 Standalone, in-house PDF preparation utility. It prepares a document package locally
-(merge, page organization, text, form fields, visual replacement) and either
-downloads the final PDF or hands the prepared PDF to Documenso for signature.
+(merge, page organization, text, form fields, visual replacement), then downloads the
+final PDF or signs it locally with a local identity certificate (PAdES).
 
-**Status: Milestone 1 in progress** — the app shell runs. PDF inputs are loaded, validated,
-ordered, rotated, reordered, removed, extracted, and split entirely in the browser.
-DOCX conversion (Milestone 3), placed text and forms (Milestone 2), and the Documenso
-handoff (Milestone 3) are not built yet.
+**Status: Milestone 1 built + signing utility built** — PDF inputs are loaded, validated,
+ordered, rotated, reordered, removed, extracted, split, and merged entirely in the browser, and
+the prepared PDF can be signed locally (PAdES) with a local identity certificate and downloaded.
+DOCX conversion (Milestone 3) and placed text/forms (Milestone 2) are not built yet. The brief's
+Documenso handoff was scratched in favor of an in-repo signing flow.
 
 See the [project brief](docs/project-brief.md) for the full product direction, safety
 semantics, milestones, and acceptance checklist.
 
 ## Product direction
 
-- One place to prepare a document package, then download it or send it for signatures.
-- The finished PDF that enters signing is already assembled and edited; no Documenso-side
-  edits are applied after signing.
-- Local-first: the utility works without a Documenso connection; the handoff is optional.
+- One place to prepare a document package, then download it or sign it locally.
+- The finished PDF that enters signing is already assembled and edited.
+- Local-first: signing happens in the browser with a local identity certificate; nothing is uploaded.
 - DOCX inputs are converted to PDF **before** editing — no direct DOCX editing in v1.
 
 ## First-version editing scope
@@ -36,14 +36,16 @@ semantics, milestones, and acceptance checklist.
   may remain recoverable by selecting, searching, or extracting it. Never describe this
   operation as "redaction" or "secure removal". True redaction is a separate future project.
 - **Existing digital signatures may be invalidated** by any modification. Warn before
-  editing signed input PDFs. Documenso signs only after all preparation is complete.
+  editing signed input PDFs. A signature is applied by the user after preparation is complete;
+  any subsequent edit invalidates it — the signed artifact is a snapshot.
 - **Scanned/image-only pages** are not directly editable text. OCR is a separate
   capability; do not present image-only pages as editable text.
 - **Fail safely.** Reject encrypted, malformed, unsupported, or resource-exhausting
   inputs with clear, user-readable errors — never silently produce a misleading output.
 - **Keep source files unchanged.** All edits produce a new output artifact.
-- **Documenso handoff is configurable** — authenticated, per deployment. Never hard-code
-  a production URL or token, and never place tokens in URLs, logs, or document metadata.
+- **Signing config is local** — the certificate and password stay in the browser and are never
+  uploaded, logged, or stored. A timestamp authority URL is optional and, when set, is the one
+  thing that leaves the browser (a signature digest request for a trusted timestamp).
 - **Limits.** Enforce configurable limits for individual files, combined input, page
   count, processing time, and output size.
 
@@ -53,7 +55,7 @@ semantics, milestones, and acceptance checklist.
 dependency/license review, minimal app shell, API proof-of-concept).
 1 — Reliable merge and page organizer.
 2 — Text and forms (including the bounded visual-replacement editor).
-3 — DOCX conversion and Documenso handoff.
+3 — DOCX conversion (the brief's Documenso handoff was scratched in favor of the in-repo signing flow).
 
 Later — true secure redaction and OCR, as separate projects with dedicated reviews.
 
@@ -71,7 +73,7 @@ Stack: TypeScript · React (Vite) · [`@libpdf/core`](https://www.npmjs.com/pack
 (PDF load/merge/copy/page operations — MIT) · [`pdfjs-dist`](https://www.npmjs.com/package/pdfjs-dist)
 (page rendering — preview thumbnails, MIT). Local-first: no uploads, no backend.
 
-### What is built (Milestone 1 slice)
+### What is built
 
 - Add one or more PDF files (draggable or pick-file); each file is loaded and validated
   against @libpdf/core before it enters the working set.
@@ -82,12 +84,16 @@ Stack: TypeScript · React (Vite) · [`@libpdf/core`](https://www.npmjs.com/pack
 - Download the final merged PDF.
 - Client-side limits: 50 MB per file, 150 MB combined, 200 pages total.
 - Clear user-readable errors for malformed, encrypted, or oversized input.
+- Sign the prepared PDF locally with a local identity certificate (.p12/.pfx) and download the
+  signed artifact: PAdES B-B by default; with an optional RFC 3161 timestamp-authority URL for
+  a trusted timestamp (PAdES B-T). The certificate and password stay in the browser; nothing is
+  uploaded. Any edit after signing invalidates the signature — the signed file is a snapshot and
+  must be re-signed after further edits.
 
 ### Not built yet (honest scope)
 
 - DOCX intake — not supported yet (Milestone 3).
 - Add text / AcroForm filling / visual replacement (Milestone 2).
-- Documenso handoff (Milestone 3).
 - Configurable limits UI — limits are constants in `src/lib/limits.ts`.
 - Digital-signature detection UI — the UI warns you that signed PDFs may be invalidated.
 
@@ -97,10 +103,10 @@ Stack: TypeScript · React (Vite) · [`@libpdf/core`](https://www.npmjs.com/pack
   (GPL-3.0, rewrite in progress) — threat-model reference only, not the editor engine.
   Do **not** copy code from external repositories until its license and maintenance
   status are reviewed.
-- Do **not** make the utility mandatory for ordinary Documenso uploads; the handoff is
-  an optional path.
-- Do **not** hard-code a production Documenso domain, project, or token.
-- Keep the Documenso integration behind a small adapter so authentication and API changes
+- Do **not** hard-code a production Documenso domain, project, or token. (The signing path is
+  local — no Documenso integration — but the same config rule applies if a Documenso handoff is
+  ever reintroduced.)
+- Keep any future Documenso integration behind a small adapter so authentication and API changes
   do not couple the editor to Documenso internals.
 
 ## Repository
