@@ -14,7 +14,7 @@
  * and the source document is hard-deleted.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { upload } from '@vercel/blob/client';
+import { uploadPresigned } from '@vercel/blob/client';
 import { getSharedDocument, clearDocumentsByPrefix, renderPageToImage } from '../lib/thumbnails';
 import { buildCompletedArtifact } from '../lib/outbound/artifact';
 import { LIMITS } from '../lib/limits';
@@ -228,7 +228,7 @@ export default function SigningView({ sessionId }: { sessionId: string }) {
         }
         setPhase('uploading');
         const blob = new Blob([bytes as BlobPart], { type: 'application/pdf' });
-        await upload(artifactPath, blob, {
+        await uploadPresigned(artifactPath, blob, {
           access: 'private',
           handleUploadUrl: '/api/uploads',
           contentType: 'application/pdf',

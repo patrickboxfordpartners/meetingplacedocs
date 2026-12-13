@@ -10,7 +10,7 @@
  * completed artifact. Fresh records are never touched.
  */
 import { sweep } from '../src/lib/outbound/sweep';
-import { VercelBlobRecordStore, listOutboundRecordPaths } from '../src/lib/outbound/store-vercel';
+import { VercelBlobRecordStore, listOutboundRecordPaths, listOutboundDocumentPaths } from '../src/lib/outbound/store-vercel';
 import { del } from '@vercel/blob';
 
 export const config = {
@@ -32,6 +32,7 @@ export default async function handler(request: Request): Promise<Response> {
   const result = await sweep({
     store,
     listRecordPaths: listOutboundRecordPaths,
+    listDocumentPaths: listOutboundDocumentPaths,
     deleteBlob: async (path) => {
       try {
         await del(path);

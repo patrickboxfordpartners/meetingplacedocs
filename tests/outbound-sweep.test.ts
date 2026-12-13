@@ -124,6 +124,66 @@ describe('sweep', () => {
     expect(deleted).toEqual([`outbound/${SESSION}/document.pdf`]);
   });
 
+  it('deletes orphaned documents whose records are gone', async () => {
+    // Record exists in the listing... no — orphan = document with no record.
+    // Deleting must not touch any fresh document.
+    const store = new InMemoryStore();
+    await store.putRecord(FRESH_SESSION, record({
+      sessionId: FRESH_SESSION,
+      documentPath: `outbound/${FRESH_SESSION}/document.pdf`,
+      expiresAt: new Date('2026-12-20T00:00:00Z').toISOString(),
+    }));
+    const deleted: string[] = [];
+    const result = await sweep({
+      store,
+      listRecordPaths: async () => [`outbound/${FRESH_SESSION}/record.json`],
+      listDocumentPaths: async () => [
+        `outbound/${FRESH_SESSION}/document.pdf`,
+        `outbound/${SESSION}/document.pdf`,
+        `outbound/${SESSION}/completed.pdf`,
+      ],
+      deleteBlob: async (path) => { deleted.push(path); },
+      now: () => new Date('2026-12-14T00:00:00Z'),
+    });
+
+    expect(result.expired).toBe(0); // fresh record — untouched
+    expect(deleted).toContain(`outbound/${SESSION}/document.pdf`);
+    expect(deleted).toContain(`outbound/${SESSION}/completed.pdf`);
+    expect(deleted).not.toContain(`outbound/${FRESH_SESSION}/document.pdf`);
+  });
+
+  it('deletes orphan documents when the record listing fails to include them', async () => {
+    // A fresh record for SESSION (never expired) + a bogus record path + a
+    // document with no record at all — only the orphan is destroyed.
+    const store = new InMemoryStore();
+    await store.putRecord(SESSION, record({
+      sessionId: SESSION,
+      documentPath: `outbound/${SESSION}/document.pdf`,
+      expiresAt: new Date('2026-12-20T00:00:00Z').toISOString(),
+    }));
+    const deleted: string[] = [];
+    const result = await sweep({
+      store,
+      listRecordPaths: async () => [
+        `outbound/${SESSION}/record.json`,
+        'garbage.json',
+      ],
+      listDocumentPaths: async () => [
+        `outbound/${SESSION}/document.pdf`,
+        `outbound/88888888-8888-4888-8888-888888888888/document.pdf`,
+        `outbound/88888888-8888-4888-8888-888888888888/completed.pdf`,
+      ],
+      deleteBlob: async (path) => { deleted.push(path); },
+      now: () => new Date('2026-12-14T00:00:00Z'),
+    });
+
+    expect(result.expired).toBe(0);
+    expect(result.skipped).toBe(1);
+    expect(deleted).toContain(`outbound/88888888-8888-4888-8888-888888888888/document.pdf`);
+    expect(deleted).toContain(`outbound/88888888-8888-4888-8888-888888888888/completed.pdf`);
+    expect(deleted).not.toContain(`outbound/${SESSION}/document.pdf`);
+  });
+
   it('returns zeros when the store listing fails', async () => {
     const result = await sweep({
       store: new InMemoryStore(),

@@ -1,16 +1,19 @@
 /**
- * Vercel serverless function: client-direct Blob upload token route.
+ * Vercel serverless function: presigned client-upload URL route.
  *
- * The browser calls this route to mint a short-lived client token, then PUTs
+ * The browser calls this route to mint a short-lived presigned URL, then PUTs
  * the document straight to Vercel Blob — never through a function body.
  *
- * Token constraints are enforced server-side: PDF content only, the same 50 MB
- * cap the app advertises, a 1-hour token window, and a 1-day document TTL so
- * outbound documents self-expire. The pathname must match the outbound
- * convention — this is the server-side boundary for what may be uploaded.
- * The same surface is used for the completed artifact (completed.pdf).
+ * Constraints are enforced server-side: PDF content only, the same 50 MB cap
+ * the app advertises, and a 1-hour presigned window. The pathname must match
+ * the outbound convention — this is the server-side boundary for what may be
+ * uploaded. The same surface is used for the completed artifact (completed.pdf).
+ *
+ * Signed tokens are issued via the storage control plane using Vercel OIDC
+ * (VERCEL_OIDC_TOKEN) — no long-lived read-write token is ever configured.
  */
-import { handleUpload } from '@vercel/blob/client';
+import { handleUploadPresigned } from '@vercel/blob/client';
+import { issueSignedToken } from '@vercel/blob';
 import { LIMITS } from '../src/lib/limits';
 
 export const config = {
@@ -24,19 +27,21 @@ export default async function handler(request: Request): Promise<Response> {
   if (!body) return Response.json({ error: 'Invalid upload request.' }, { status: 400 });
 
   try {
-    const json = await handleUpload({
+    const json = await handleUploadPresigned({
       request,
       body,
-      onBeforeGenerateToken: async (pathname, _clientPayload, _multipart) => {
+      getSignedToken: async (pathname) => {
         if (!ALLOWED_PATHNAME.test(pathname)) {
           throw new Error('Invalid upload path.');
         }
-        return {
+        const token = await issueSignedToken({
+          pathname,
+          operations: ['put'],
           allowedContentTypes: ['application/pdf'],
           maximumSizeInBytes: LIMITS.maxFileBytes,
           validUntil: Date.now() + 60 * 1000,
-          ttlDays: 1,
-        };
+        });
+        return { token, urlOptions: {} };
       },
     });
     return Response.json(json);

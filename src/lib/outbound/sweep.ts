@@ -4,7 +4,10 @@
  * adapter wired to Vercel Blob.
  *
  * Sweeps delete: the record, the document, the completed artifact. Fresh
- * records are never touched. A malformed record path is skipped, never throws.
+ * records are never touched. A malformed record path is skipped, never
+ * throws. Documents whose records no longer exist (orphans — e.g. a send
+ * that kept the bytes but lost the record) are deleted too: nothing under
+ * the outbound prefix outlives its record.
  */
 import { isRecordExpired, type OutboundStore } from './store';
 import type { OutboundRecord } from './types';
@@ -13,6 +16,8 @@ export interface SweepDeps {
   store: OutboundStore;
   /** List the record paths in the store (e.g. ["outbound/{uuid}/record.json", ...]). */
   listRecordPaths: () => Promise<string[]>;
+  /** List document + artifact paths in the store — used to clean orphans. */
+  listDocumentPaths?: () => Promise<string[]>;
   /** Hard-delete a blob path (original document or completed artifact). */
   deleteBlob: (path: string) => Promise<void>;
   /** Clock — injectable for tests. */
@@ -50,6 +55,9 @@ export async function sweep(deps: SweepDeps): Promise<SweepResult> {
   let expired = 0;
   let blobsDeleted = 0;
   let skipped = 0;
+  // Sessions whose records exist and are still fresh — their documents are
+  // legitimate and must never be swept, even by the orphan pass.
+  const liveSessions = new Set<string>();
 
   for (const path of recordPaths) {
     const sessionId = sessionIdFromPath(path);
@@ -68,7 +76,10 @@ export async function sweep(deps: SweepDeps): Promise<SweepResult> {
     // Expired or unreadable — delete both the record and the blobs it
     // referenced (best-effort), whether readable or not.
     const isExpired = record ? isRecordExpired(record, now) : true;
-    if (!isExpired) continue;
+    if (!isExpired) {
+      liveSessions.add(sessionId);
+      continue;
+    }
 
     if (record) {
       if (record.documentPath) {
@@ -105,6 +116,28 @@ export async function sweep(deps: SweepDeps): Promise<SweepResult> {
       // Best-effort — the record is gone regardless of the delete call.
     }
     expired += 1;
+  }
+
+  // Orphan cleanup: delete document/artifact paths with no (or a deleted)
+  // record — e.g. an upload whose record write failed afterward. Fresh
+  // records' documents are never touched.
+  let documentPaths: string[] = [];
+  try {
+    documentPaths = deps.listDocumentPaths ? await deps.listDocumentPaths() : [];
+  } catch {
+    documentPaths = [];
+  }
+  for (const path of documentPaths) {
+    const match = /^outbound\/([0-9a-f-]{36})\/(document|completed)\.pdf$/i.exec(path.trim());
+    if (!match) continue;
+    const sessionId = match[1];
+    if (liveSessions.has(sessionId)) continue;
+    try {
+      await deps.deleteBlob(path);
+      blobsDeleted += 1;
+    } catch {
+      // Best-effort.
+    }
   }
 
   return { expired, blobsDeleted, skipped };

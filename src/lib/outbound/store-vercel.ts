@@ -75,6 +75,14 @@ export async function listOutboundRecordPaths(): Promise<string[]> {
   return blobs.map((b) => b.pathname).filter((p) => p.endsWith('/record.json'));
 }
 
+/** List document + completed-artifact paths in the outbound prefix (e.g. for the sweep). */
+export async function listOutboundDocumentPaths(): Promise<string[]> {
+  const { blobs } = await list({ prefix: 'outbound/' });
+  return blobs
+    .map((b) => b.pathname)
+    .filter((p) => /^outbound\/[0-9a-f-]{36}\/(document|completed)\.pdf$/i.test(p));
+}
+
 /** Read the bytes of a blob (the prepared document) for the signing view. */
 export async function readDocumentBytes(documentPath: string): Promise<{ bytes: Uint8Array; size: number } | null> {
   try {

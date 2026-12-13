@@ -2,11 +2,11 @@
  * Browser-side send flow — prepare, upload (client-direct to Vercel Blob),
  * then ask the server to create the tracked request and send the email.
  *
- * The browser uploads the document directly with a client token minted by
- * the server route (windowed by /api/uploads) — never through a function
- * body, which keeps big documents off the function path entirely.
+ * The browser uploads the document directly with a presigned URL minted by
+ * the server route (/api/uploads) — never through a function body, which
+ * keeps big documents off the function path entirely.
  */
-import { upload } from '@vercel/blob/client';
+import { uploadPresigned } from '@vercel/blob/client';
 import { LIMITS } from '../limits';
 import { isValidEmail } from './validate';
 
@@ -103,7 +103,7 @@ export async function sendOutbound(input: SendInput, deps: SendDeps): Promise<Se
   try {
     const doUpload = deps.uploadFile ?? ((p: string, b: Blob, o: object) =>
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      (upload as any)(p, b, o)
+      (uploadPresigned as any)(p, b, o)
     );
     await doUpload(path, blob, {
       access: 'private',
