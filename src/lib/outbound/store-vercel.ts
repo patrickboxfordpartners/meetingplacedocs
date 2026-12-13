@@ -3,10 +3,11 @@
  * the browser bundle. The document bytes live in Blob directly (client-direct
  * upload); the record is a small JSON file beside it, private, idempotent.
  *
- * Authentication is handled by the environment (BLOB_READ_WRITE_TOKEN);
- * nothing here hard-codes identities or secrets.
+ * Authentication is handled by the environment — the project deploys with
+ * Vercel OIDC (BLOB_STORE_ID + the run-time OIDC token); no identity or
+ * secret is hard-coded here.
  */
-import { get, put, del } from '@vercel/blob';
+import { get, put, del, list, head } from '@vercel/blob';
 import type { OutboundRecord } from './types';
 import type { OutboundStore } from './store';
 
@@ -51,7 +52,6 @@ export class VercelBlobRecordStore implements OutboundStore {
 /** Read the document's real size from Blob metadata (server-side, authoritative). */
 export async function headDocumentSize(documentPath: string): Promise<{ size: number } | null> {
   try {
-    const { head } = await import('@vercel/blob');
     const info = await head(documentPath);
     return { size: info.size };
   } catch {
@@ -66,5 +66,24 @@ export async function deleteDocument(documentPath: string): Promise<void> {
     await del(documentPath);
   } catch {
     // The TTL is the backstop.
+  }
+}
+
+/** List the record paths for every outbound request (e.g. for the sweep). */
+export async function listOutboundRecordPaths(): Promise<string[]> {
+  const { blobs } = await list({ prefix: 'outbound/' });
+  return blobs.map((b) => b.pathname).filter((p) => p.endsWith('/record.json'));
+}
+
+/** Read the bytes of a blob (the prepared document) for the signing view. */
+export async function readDocumentBytes(documentPath: string): Promise<{ bytes: Uint8Array; size: number } | null> {
+  try {
+    const result = await get(documentPath, { access: 'private' });
+    if (!result || result.statusCode !== 200 || !result.stream) return null;
+    const response = new Response(result.stream);
+    const buffer = await response.arrayBuffer();
+    return { bytes: new Uint8Array(buffer), size: buffer.byteLength };
+  } catch {
+    return null;
   }
 }

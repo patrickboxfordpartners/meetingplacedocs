@@ -8,6 +8,7 @@
  * cap the app advertises, a 1-hour token window, and a 1-day document TTL so
  * outbound documents self-expire. The pathname must match the outbound
  * convention — this is the server-side boundary for what may be uploaded.
+ * The same surface is used for the completed artifact (completed.pdf).
  */
 import { handleUpload } from '@vercel/blob/client';
 import { LIMITS } from '../src/lib/limits';
@@ -16,7 +17,7 @@ export const config = {
   runtime: 'nodejs',
 };
 
-const ALLOWED_PATHNAME = /^outbound\/[0-9a-f-]{36}\/document\.pdf$/i;
+const ALLOWED_PATHNAME = /^outbound\/[0-9a-f-]{36}\/(document|completed)\.pdf$/i;
 
 export default async function handler(request: Request): Promise<Response> {
   const body = await request.json().catch(() => null);

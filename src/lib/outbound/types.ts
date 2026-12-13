@@ -46,6 +46,17 @@ export interface OutboundRecord {
   expiresAt: string;
   /** Record lifecycle state. */
   status: 'pending' | 'completed' | 'failed';
+  /** Completion time (ISO). Set when the request completes. */
+  completedAt?: string;
+  /**
+   * The completed artifact's blob path (`outbound/{sessionId}/completed.pdf`).
+   * Produced at completion; retained for the sender's email-back (Phase D).
+   */
+  artifactPath?: string;
+  /** Declared size of the completed artifact in bytes. */
+  artifactSizeBytes?: number;
+  /** Signer name captured with the completion (optional — the pad is the default). */
+  signerName?: string;
 }
 
 /** What the browser/client computes and posts to /api/send. */
@@ -66,4 +77,16 @@ export interface SendRequestInput {
 
 export type SendResult =
   | { ok: true; sessionId: string; signingUrl: string }
+  | { ok: false; reason: string };
+
+/** What the view / POST /complete sends: the session and where the artifact landed. */
+export interface CompleteRequestInput {
+  sessionId: string;
+  /** Blob path of the completed artifact — must match the session convention. */
+  artifactPath: string;
+  signerName?: string;
+}
+
+export type CompleteResult =
+  | { ok: true; sessionId: string; status: 'completed' }
   | { ok: false; reason: string };
