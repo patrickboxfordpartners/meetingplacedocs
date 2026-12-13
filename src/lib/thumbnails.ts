@@ -62,6 +62,36 @@ async function getDoc(cacheKey: string, bytes: Uint8Array): Promise<PDFDocumentP
 }
 
 /**
+ * Get (or load) the shared PDF.js document for `cacheKey`. The overlay uses
+ * this to render the prepared PDF; callers must not pass a key that collides
+ * with per-source keys (e.g. a source id).
+ */
+export async function getSharedDocument(cacheKey: string, bytes: Uint8Array): Promise<PDFDocumentProxy> {
+  return getDoc(cacheKey, bytes);
+}
+
+/**
+ * Destroy every cached PDF.js document whose key starts with `prefix` and
+ * drop its cache entry. Safe to call with a prefix that matches nothing.
+ */
+export async function clearDocumentsByPrefix(prefix: string): Promise<void> {
+  const keys = [...docCache.keys()].filter((k) => k.startsWith(prefix));
+  await Promise.allSettled(
+    keys.map(async (key) => {
+      const pending = docCache.get(key);
+      if (!pending) return;
+      docCache.delete(key);
+      try {
+        const { loadingTask } = await pending;
+        await loadingTask.destroy();
+      } catch {
+        // Already rejected/destroyed — nothing to clean up.
+      }
+    })
+  );
+}
+
+/**
  * Render one page to a data URL. Throws on failure — callers should catch and
  * fall back to a page-number chip.
  *

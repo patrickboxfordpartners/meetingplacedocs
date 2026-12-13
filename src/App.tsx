@@ -5,6 +5,8 @@ import { buildPdf, loadSource, clearSourceCache } from './lib/builder';
 import { renderPageToImage, clearThumbnails } from './lib/thumbnails';
 import { LIMITS } from './lib/limits';
 import { signPdf } from './lib/signing';
+import SignOverlay, { type SignPlacement } from './components/SignOverlay';
+import { clearDocumentsByPrefix } from './lib/thumbnails';
 
 const SUPPORTED_LABEL = 'PDF';
 
@@ -90,6 +92,16 @@ export default function App() {
     location?: string;
     signedAt: Date;
   } | null>(null);
+  const [signerName, setSignerName] = useState('');
+  const [signaturePng, setSignaturePng] = useState<Uint8Array | null>(null);
+  const [signatureDataUrl, setSignatureDataUrl] = useState<string | null>(null);
+  const [signatureStrokes, setSignatureStrokes] = useState(0);
+  const [placements, setPlacements] = useState<Record<number, SignPlacement>>({});
+  const [preparedBytes, setPreparedBytes] = useState<Uint8Array | null>(null);
+  const [preparedPageCount, setPreparedPageCount] = useState(0);
+  const [buildingPreview, setBuildingPreview] = useState(false);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const [previewNonce, setPreviewNonce] = useState(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const selectedList = extractPages(pages, selectedIds);
@@ -183,30 +195,72 @@ export default function App() {
   // --- Signing state (in-memory only — never persisted, never uploaded) ---
   function resetSignPanel() {
     setSignOpen(false);
+    void clearDocumentsByPrefix(`prepared-${previewNonce}`);
     setSignCertFile(null);
     setSignPassword('');
     setSignReason('');
     setSignLocation('');
+    setSignerName('');
     setSignTsaUrl('');
+    setSignaturePng(null);
+    setSignatureDataUrl(null);
+    setSignatureStrokes(0);
+    setPlacements({});
+    setPreparedBytes(null);
+    setPreparedPageCount(0);
+    setBuildingPreview(false);
+    setPreviewError(null);
+  }
+
+  async function openSigning() {
+    if (pages.length === 0) return;
+    setErrors([]);
+    resetSignPanel();
+    setPreviewNonce((n) => n + 1);
+    setSignOpen(true);
+    setBuildingPreview(true);
+    try {
+      const built = await buildPdf(sources, pages);
+      setPreparedBytes(built.bytes);
+      setPreparedPageCount(built.pageCount);
+    } catch (err) {
+      setPreviewError(
+        (err as Error)?.message ?? 'Could not build the prepared PDF — try closing and reopening the signing flow.'
+      );
+    } finally {
+      setBuildingPreview(false);
+    }
+  }
+
+  function closeSigning() {
+    setSignOpen(false);
+    // Clear the prepared-document cache for this build (it is re-built on
+    // the next open). The page list itself is untouched.
+    void clearDocumentsByPrefix(`prepared-${previewNonce}`);
+    setPreparedBytes(null);
+    setPreparedPageCount(0);
+    setBuildingPreview(false);
+    setPreviewError(null);
   }
 
   async function handleSignAndDownload() {
-    if (pages.length === 0 || signingBusy) return;
-    setErrors([]);
-    if (!signCertFile) {
-      setErrors(['Choose a signing certificate (.p12/.pfx) before signing.']);
+    if (!signCertFile || Object.keys(placements).length === 0 || !preparedBytes || signingBusy) return;
+    if (signatureStrokes === 0) {
+      setErrors(['Draw your signature before signing.']);
       return;
     }
     setSigningBusy(true);
     try {
       const p12Bytes = new Uint8Array(await signCertFile.arrayBuffer());
-      const built = await buildPdf(sources, pages);
-      const result = await signPdf(built.bytes, {
+      const result = await signPdf(preparedBytes, {
         p12Bytes,
         password: signPassword,
         reason: signReason || undefined,
         location: signLocation || undefined,
         tsaUrl: signTsaUrl || undefined,
+        signerName: signerName || undefined,
+        signaturePng: signaturePng ?? undefined,
+        placements: Object.values(placements).map((p) => ({ pageIndex: p.pageIndex, rect: p.rect })),
       });
       downloadBytes(result.bytes, 'pdf-utility-signed.pdf');
       setSignatureResult({
@@ -464,83 +518,44 @@ export default function App() {
       )}
 
       {signOpen && (
-        <section className="sign-panel" aria-label="Sign PDF">
-          <h2>Sign this PDF</h2>
-          <p className="sign-help">
-            Signs the current prepared PDF with your local identity certificate. The certificate and
-            password stay in this browser — never uploaded, never stored. The signed file is a new
-            snapshot; the original page list is not changed.
-          </p>
-          <div className="sign-grid">
-            <label>
-              Certificate (.p12/.pfx)
-              <input
-                type="file"
-                accept=".p12,.pfx"
-                onChange={(e) => setSignCertFile(e.target.files?.[0] ?? null)}
-              />
-              <span className="field-hint">{signCertFile ? signCertFile.name : 'Not chosen'}</span>
-            </label>
-            <label>
-              Password
-              <input
-                type="password"
-                value={signPassword}
-                onChange={(e) => setSignPassword(e.target.value)}
-                placeholder="Certificate password"
-                autoComplete="off"
-              />
-            </label>
-            <label>
-              Reason (optional)
-              <input
-                type="text"
-                value={signReason}
-                onChange={(e) => setSignReason(e.target.value)}
-                placeholder="e.g. Approved"
-              />
-            </label>
-            <label>
-              Location (optional)
-              <input
-                type="text"
-                value={signLocation}
-                onChange={(e) => setSignLocation(e.target.value)}
-                placeholder="e.g. San Francisco, US"
-              />
-            </label>
-            <label className="wide">
-              Timestamp authority URL (optional)
-              <input
-                type="url"
-                value={signTsaUrl}
-                onChange={(e) => setSignTsaUrl(e.target.value)}
-                placeholder="https://tsa.example.com/rfc3161"
-              />
-              <span className="field-hint">
-                Leave empty for a basic signature (PAdES B-B). If set, the signature digest is sent to
-                this authority to obtain a trusted timestamp (PAdES B-T) — a network request leaves
-                the browser.
-              </span>
-            </label>
-          </div>
-          <p className="sign-warn">
-            ⚠ Editing after signing invalidates this signature. Any rotate, reorder, remove, or
-            re-download produces a <strong>new unsigned</strong> artifact.
-          </p>
-          <div className="sign-actions">
-            <button
-              className="btn primary"
-              disabled={signingBusy || !signCertFile}
-              onClick={handleSignAndDownload}
-            >
-              {signingBusy ? 'Signing…' : 'Sign & download'}
-            </button>
-            <button className="btn" onClick={resetSignPanel}>
-              Cancel
-            </button>
-          </div>
-        </section>
+        <SignOverlay
+          preparedBytes={preparedBytes}
+          pageCount={preparedPageCount}
+          nonce={previewNonce}
+          building={buildingPreview}
+          buildError={previewError}
+          signingBusy={signingBusy}
+          strokes={signatureStrokes}
+          signatureDataUrl={signatureDataUrl}
+          signCertFile={signCertFile}
+          signPassword={signPassword}
+          signReason={signReason}
+          signLocation={signLocation}
+          signerName={signerName}
+          signTsaUrl={signTsaUrl}
+          placements={placements}
+          onCertFile={setSignCertFile}
+          onPassword={setSignPassword}
+          onReason={setSignReason}
+          onLocation={setSignLocation}
+          onSignerName={setSignerName}
+          onTsaUrl={setSignTsaUrl}
+          onSignature={(png, dataUrl, strokeCount) => {
+            setSignaturePng(png);
+            setSignatureDataUrl(dataUrl);
+            setSignatureStrokes(strokeCount);
+          }}
+          onPlacement={(pageIndex, p) =>
+            setPlacements((prev) => {
+              const next = { ...prev };
+              if (p) next[pageIndex] = p;
+              else delete next[pageIndex];
+              return next;
+            })
+          }
+          onSign={handleSignAndDownload}
+          onCancel={closeSigning}
+        />
       )}
 
       <footer className="controls">
@@ -569,12 +584,8 @@ export default function App() {
         <button className="btn danger sm" disabled={pages.length === 0 || busy} onClick={clearAll}>
           Clear all
         </button>
-        <button
-          className="btn"
-          disabled={pages.length === 0 || busy}
-          onClick={() => setSignOpen((v) => !v)}
-        >
-          {signOpen ? 'Close signing' : 'Sign & download'}
+        <button className="btn" disabled={pages.length === 0 || busy} onClick={openSigning}>
+          Sign & download
         </button>
         <button className="btn primary" disabled={pages.length === 0 || busy} onClick={handleDownloadFinal}>
           {busy ? 'Building…' : 'Download final PDF'}
