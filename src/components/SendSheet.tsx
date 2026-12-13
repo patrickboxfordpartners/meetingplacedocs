@@ -28,6 +28,7 @@ const CONSENT =
 
 export default function SendSheet({ open, sources, pages, onClose }: Props) {
   const [phase, setPhase] = useState<Phase>('idle');
+  const [provider, setProvider] = useState<'postmark'>('postmark');
   const [error, setError] = useState<string | null>(null);
   const [recipientEmail, setRecipientEmail] = useState('');
   const [senderEmail, setSenderEmail] = useState('');
@@ -40,6 +41,7 @@ export default function SendSheet({ open, sources, pages, onClose }: Props) {
   // Clear all fields when the sheet closes — credentials and addresses
   // never linger beyond the session.
   const reset = useCallback(() => {
+    setProvider('postmark');
     setPhase('idle');
     setError(null);
     setRecipientEmail('');
@@ -197,8 +199,23 @@ export default function SendSheet({ open, sources, pages, onClose }: Props) {
               <div className="send-provider">
                 <div className="send-provider-head">
                   <span className="send-provider-label">Connect email provider</span>
-                  <span className="send-provider-badge">Postmark</span>
                 </div>
+                <label className="sign-field">
+                  Provider
+                  <select
+                    value={provider}
+                    onChange={(e) => setProvider(e.target.value as 'postmark')}
+                    aria-label="Email provider"
+                  >
+                    <option value="postmark">Postmark — email (first)</option>
+                    <option value="smtp" disabled>SMTP — coming later</option>
+                    <option value="google-workspace" disabled>Google Workspace — coming later</option>
+                  </select>
+                  <span className="field-hint">
+                    Postmark is the only email provider available today; SMTP and Google Workspace
+                    land behind the same seam.
+                  </span>
+                </label>
                 <label className="sign-field">
                   Postmark server token
                   <input

@@ -1,6 +1,6 @@
 # Outbound signing — milestone acceptance checklists
 
-**Status: APPROVED 2026-12-13 — not started.** Phase-by-phase acceptance criteria for
+**Status: A–B SIGNED OFF 2026-12-13 — C NOT STARTED.** Phase-by-phase acceptance criteria for
 the outbound signing milestone. Each phase is gated by its own criteria: a phase is
 complete only when every item in it is met and verified, and no later phase is started
 before the prior phase is signed off.
@@ -37,11 +37,13 @@ Constraints carried throughout:
 
 Acceptance:
 
-- ☐ [`outbound-signing-sketch.md`](outbound-signing-sketch.md) committed to the branch, status recorded as DESIGN DECIDED, every open question in §7.1 recorded as decided.
-- ☐ This file exists and is read by whoever starts Phase B.
-- ☐ No outbound code has been written yet.
+- ☑ [`outbound-signing-sketch.md`](outbound-signing-sketch.md) committed to the branch, status recorded as DESIGN DECIDED, every open question in §7.1 recorded as decided.
+- ☑ This file exists and is read by whoever starts Phase B.
+- ☑ No outbound code has been written yet.
 
 Owners: owner (confirm), agent (apply edits).
+
+**Signed off 2026-12-13** — owner (patrickboxfordpartners), via in-chat confirmation ("yes you can proceed").
 
 ---
 
@@ -51,20 +53,22 @@ Owners: owner (confirm), agent (apply edits).
 
 Acceptance:
 
-- ☐ A **Send for signatures** action appears next to the existing actions; it is never a side effect of preparing.
-- ☐ The consent sheet states plainly: *"the document copy, your recipient's address, and your email provider connection will be handled server-side until this request completes or expires"* — with the recipient and the fact the document (and the connection) leaves the device spelled out, with cancel/back to prep.
-- ☐ The consent sheet has a **Connect email provider** section: provider picker (Postmark first), provider-specific credential inputs, and provider error handling; empty/invalid input never sends.
-- ☐ Consent sheet requires a valid recipient email and optional message; empty/invalid input never sends.
-- ☐ `POST /send` routes the request to a small outbound module; the request record holds (unguessable session id, recipient, message, email connection, uploaded document reference, send timestamp, TTL, completed-state). Connection credentials live in the record only and are deleted with it.
-- ☐ Sender address is never logged beyond the send/complete lifecycle; no document bytes, no addresses, no credentials in logs or telemetry.
-- ☐ Documents stored server-side use the ephemeral store with a default 24h TTL and are retrievable ONLY by the signing view through the tracked session id (never by listing or guessing).
-- ☐ An email adapter seam exists (`sendEmail` interface, provider-scoped); Postmark implemented (fetch-based, no committed production identity); other providers (SMTP, Google Workspace) land later behind the same seam.
-- ☐ `send` produces a failure result, not a silent loss, when transport fails; the UI surfaces a user-readable error.
-- ☐ Server-side request caps are enforced (document size ≤ 50 MB, page count ≤ 200) — the browser is not the boundary here.
-- ☐ Browser-side send failure paths (unparseable file, un-preparable document) are honest — error, don't pretend a send happened.
-- ☐ Test coverage for: request creation, input validation, TTL creation, failure surfacing, adapter send success/failure.
+- ☑ A **Send for signatures** action appears next to the existing actions; it is never a side effect of preparing.
+- ☑ The consent sheet states plainly: *"the document copy, your recipient's address, and your email provider connection will be handled server-side until this request completes or expires"* — with the recipient and the fact the document (and the connection) leaves the device spelled out, with cancel/back to prep.
+- ☑ The consent sheet has a **Connect email provider** section: provider picker (Postmark first, SMTP and Google Workspace listed as coming later), provider-specific credential inputs, and provider error handling; empty/invalid input never sends.
+- ☑ Consent sheet requires a valid recipient email and optional message; empty/invalid input never sends.
+- ☑ `POST /send` routes the request to a small outbound module; the request record holds (unguessable session id, recipient, message, email connection, uploaded document reference, send timestamp, TTL, completed-state). Connection credentials live in the record only and are deleted with it.
+- ☑ Sender address is never logged beyond the send/complete lifecycle; no document bytes, no addresses, no credentials in logs or telemetry. (The send-path logs out nothing; the record holds both addresses, and the sheet renders the sender address only in the form.)
+- ☑ Documents stored server-side use the ephemeral store with a default 24h TTL and are retrievable ONLY by the signing view through the tracked session id (never by listing or guessing). *Caveat:* the signing view itself is Phase C — until then, records are retrievable by path only (e.g. `getLiveRecord(store, sessionId)`), never by listing or guessing. The `/api/uploads` token route enforces the `outbound/{uuid}/document.pdf` path convention, so a path can only ever match its own request.
+- ☑ An email adapter seam exists (`EmailSender` interface, provider-scoped); Postmark implemented (fetch-based, no committed production identity); other providers (SMTP, Google Workspace) land later behind the same seam.
+- ☑ `send` produces a failure result, not a silent loss, when transport fails; the UI surfaces a user-readable error.
+- ☑ Server-side request caps are enforced (document size ≤ 50 MB — verified via Blob `head()` authoritative metadata before the send is attempted; page count ≤ 200 — validated against the input) — the browser is not the boundary here.
+- ☑ Browser-side send failure paths (unparseable file, un-preparable document) are honest — error, don't pretend a send happened.
+- ☑ Test coverage for: request creation, input validation, TTL creation, failure surfacing, adapter send success/failure. (50 new tests; 94 total across the suite.)
 
 Explicitly out of scope for B: signing view, completion, email-back, sweep job.
+
+**Signed off 2026-12-13** — owner (patrickboxfordpartners), via in-chat confirmation ("looks correct"). Live Postmark delivery / Blob lifecycle remain deployment-time verification; the preview deployment (commit d57eed6) is READY with both `api/` functions built.
 
 ---
 

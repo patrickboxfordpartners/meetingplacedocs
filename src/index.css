@@ -293,6 +293,18 @@ body {
   width: 100%;
 }
 .sign-field input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.sign-field select {
+  border: 1px solid var(--line-strong);
+  border-radius: 9px;
+  background: #fff;
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--ink);
+  padding: 8px 10px;
+  width: 100%;
+}
+.sign-field select:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .sign-field input[type="file"] {
   border: 1px solid var(--line-strong);
   border-radius: 9px;
