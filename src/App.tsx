@@ -6,6 +6,7 @@ import { renderPageToImage, clearThumbnails } from './lib/thumbnails';
 import { LIMITS } from './lib/limits';
 import { signPdf } from './lib/signing';
 import SignOverlay, { type SignPlacement } from './components/SignOverlay';
+import SendSheet from './components/SendSheet';
 import { clearDocumentsByPrefix } from './lib/thumbnails';
 
 const SUPPORTED_LABEL = 'PDF';
@@ -80,6 +81,7 @@ export default function App() {
   const [dragOver, setDragOver] = useState(false);
   const [splitAfter, setSplitAfter] = useState(1);
   const [signOpen, setSignOpen] = useState(false);
+  const [sendOpen, setSendOpen] = useState(false);
   const [signCertFile, setSignCertFile] = useState<File | null>(null);
   const [signPassword, setSignPassword] = useState('');
   const [signReason, setSignReason] = useState('');
@@ -558,6 +560,8 @@ export default function App() {
         />
       )}
 
+      <SendSheet open={sendOpen} sources={sources} pages={pages} onClose={() => setSendOpen(false)} />
+
       <footer className="controls">
         <button className="btn" disabled={selectedList.length === 0 || busy} onClick={handleExtract}>
           Extract selected ({selectedList.length})
@@ -586,6 +590,9 @@ export default function App() {
         </button>
         <button className="btn" disabled={pages.length === 0 || busy} onClick={openSigning}>
           Sign & download
+        </button>
+        <button className="btn" disabled={pages.length === 0 || busy} onClick={() => setSendOpen(true)}>
+          Send for signatures
         </button>
         <button className="btn primary" disabled={pages.length === 0 || busy} onClick={handleDownloadFinal}>
           {busy ? 'Building…' : 'Download final PDF'}
