@@ -1,6 +1,8 @@
 import { PDF } from '@libpdf/core';
-import type { PageItem, Rotation, SourceDoc } from './types';
+import type { FormValues, PageItem, PlacedText, Rotation, SourceDoc } from './types';
 import { clampRotation } from './model';
+import { detectFormFields, applyFormToOutput } from './forms';
+import { drawPlacedText } from './text-draw';
 
 /**
  * Validate and load a source PDF.
@@ -49,12 +51,24 @@ export async function loadSource(fileName: string, bytes: Uint8Array): Promise<S
     );
   }
 
+  // Fillable AcroForm fields are detected here so the UI can offer them
+  // and the build can recreate them. Detection failure must not reject
+  // the file — a PDF without a readable form is still a valid input.
+  let formFields: SourceDoc['formFields'];
+  try {
+    const detected = await detectFormFields(pdf);
+    formFields = detected.length > 0 ? detected : undefined;
+  } catch {
+    formFields = undefined;
+  }
+
   return {
     id: makeSourceId(),
     name: fileName,
     bytes,
     pageCount,
     pageRotations,
+    formFields,
   };
 }
 
@@ -103,10 +117,18 @@ export function forgetSource(id: string): void {
  * @returns The bytes of a new PDF and its page count.
  * @throws If the ordered list is empty or a source page id is unknown.
  */
+export interface BuildEdits {
+  /** Text placed on working pages; items on excluded pages are skipped. */
+  texts?: PlacedText[];
+  /** Form values keyed "sourceId|fieldName"; unset fields keep their loaded value. */
+  formValues?: FormValues;
+}
+
 export async function buildPdf(
   sources: SourceDoc[],
-  ordered: PageItem[]
-): Promise<{ bytes: Uint8Array; pageCount: number }> {
+  ordered: PageItem[],
+  edits?: BuildEdits
+): Promise<{ bytes: Uint8Array; pageCount: number; warnings: string[] }> {
   if (ordered.length === 0) {
     throw new Error('Nothing to build: the page list is empty.');
   }
@@ -141,6 +163,17 @@ export async function buildPdf(
     layout.splice(target, 0, layout.splice(current, 1)[0]);
   }
 
+  if (edits?.texts && edits.texts.length > 0) {
+    const positionById = new Map(ordered.map((page, i) => [page.id, i]));
+    for (const text of edits.texts) {
+      const position = positionById.get(text.pageId);
+      if (position === undefined) continue;
+      drawPlacedText(out, { pageIndex: position, rect: text.rect, text: text.text, size: text.size });
+    }
+  }
+
+  const warnings = await applyFormToOutput(out, sources, ordered, edits?.formValues ?? {});
+
   const bytes = await out.save();
-  return { bytes, pageCount: ordered.length };
+  return { bytes, pageCount: ordered.length, warnings };
 }
