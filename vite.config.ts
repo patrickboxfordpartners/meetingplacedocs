@@ -11,7 +11,7 @@ export default defineConfig({
     sourcemap: false,
     rollupOptions: {
       input: {
-        // The application is the site root; the early-access landing lives at /app.
+        // Public landing page; the application itself lives at /app.
         main: resolve(import.meta.dirname, 'index.html'),
         app: resolve(import.meta.dirname, 'app.html'),
       },
