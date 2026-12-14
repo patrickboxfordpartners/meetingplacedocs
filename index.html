@@ -3,15 +3,120 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>PDF Utility</title>
+    <title>Meeting Place Docs — Coming Soon</title>
     <meta
       name="description"
-      content="Standalone in-house PDF preparation utility — prepare a document package locally, then sign it locally (PAdES) right here in the browser with a local identity certificate. Nothing is uploaded."
+      content="Meeting Place Docs: prepare, organize, and sign PDF document packages entirely in your browser. Nothing is ever uploaded. Coming soon from Boxford Partners."
     />
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📄</text></svg>" />
+    <style>
+      :root {
+        color-scheme: dark;
+      }
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      body {
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-family:
+          'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
+        background: #0f172a;
+        color: #e2e8f0;
+        padding: 24px;
+      }
+      main {
+        max-width: 640px;
+        text-align: center;
+      }
+      .eyebrow {
+        display: inline-block;
+        padding: 4px 14px;
+        border-radius: 999px;
+        border: 1px solid #334155;
+        background: #1e293b;
+        color: #93c5fd;
+        font-size: 13px;
+        font-weight: 600;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        margin-bottom: 24px;
+      }
+      h1 {
+        font-size: clamp(32px, 6vw, 48px);
+        font-weight: 700;
+        letter-spacing: -0.02em;
+        margin-bottom: 16px;
+      }
+      .lede {
+        font-size: 18px;
+        line-height: 1.6;
+        color: #94a3b8;
+        margin-bottom: 32px;
+      }
+      .lede b {
+        color: #cbd5e1;
+        font-weight: 600;
+      }
+      ul.features {
+        list-style: none;
+        display: grid;
+        gap: 10px;
+        margin-bottom: 40px;
+        text-align: left;
+      }
+      ul.features li {
+        padding: 12px 16px;
+        border: 1px solid #1e293b;
+        border-radius: 10px;
+        background: #16203250;
+        font-size: 15px;
+        color: #cbd5e1;
+      }
+      ul.features li span {
+        margin-right: 8px;
+      }
+      a.contact {
+        display: inline-block;
+        padding: 12px 28px;
+        border-radius: 10px;
+        background: #2563eb;
+        color: #fff;
+        font-weight: 600;
+        font-size: 15px;
+        text-decoration: none;
+      }
+      a.contact:hover {
+        background: #1d4ed8;
+      }
+      p.note {
+        margin-top: 16px;
+        font-size: 13px;
+        color: #64748b;
+      }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
+    <main>
+      <span class="eyebrow">Coming soon</span>
+      <h1>Meeting Place Docs</h1>
+      <p class="lede">
+        Prepare, organize, and sign PDF document packages <b>entirely in your browser</b>.
+        Your documents never leave your machine — no uploads, no servers, no copies.
+      </p>
+      <ul class="features">
+        <li><span>🗂️</span>Merge files, reorder and rotate pages, build the exact package you need</li>
+        <li><span>✍️</span>Sign locally with your own certificate and verify signatures on received files</li>
+        <li><span>🔒</span>Private by design — every byte stays on your device</li>
+      </ul>
+      <a class="contact" href="mailto:patrick@boxfordpartners.com?subject=Meeting%20Place%20Docs%20license">
+        Contact us about licensing
+      </a>
+      <p class="note">Meeting Place Docs is a Boxford Partners product, currently in early access.</p>
+    </main>
   </body>
 </html>

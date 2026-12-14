@@ -82,6 +82,9 @@ The app is a fully static site — everything runs in the browser, so hosting is
 this repository: every push to `main` builds (`npm run build`, output `dist`) and
 deploys automatically. `.nvmrc` pins the build image's Node version.
 
+While licensing is being arranged, the site root (`/`) serves a coming-soon page and
+the application itself is at `/app`.
+
 Stack: TypeScript · React (Vite) · [`@libpdf/core`](https://www.npmjs.com/package/@libpdf/core)
 (PDF load/merge/copy/page operations — MIT) · [`pdfjs-dist`](https://www.npmjs.com/package/pdfjs-dist)
 (page rendering — preview thumbnails, MIT) · docx-preview (DOCX rendering, Apache-2.0) ·
