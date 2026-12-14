@@ -75,6 +75,13 @@ npm run typecheck  # TypeScript check
 npm run build      # production build into dist/
 ```
 
+## Deployment
+
+The app is a fully static site — everything runs in the browser, so hosting is just
+`dist/` behind any static host. Production runs on **Cloudflare Pages** connected to
+this repository: every push to `main` builds (`npm run build`, output `dist`) and
+deploys automatically. `.nvmrc` pins the build image's Node version.
+
 Stack: TypeScript · React (Vite) · [`@libpdf/core`](https://www.npmjs.com/package/@libpdf/core)
 (PDF load/merge/copy/page operations — MIT) · [`pdfjs-dist`](https://www.npmjs.com/package/pdfjs-dist)
 (page rendering — preview thumbnails, MIT) · docx-preview (DOCX rendering, Apache-2.0) ·
