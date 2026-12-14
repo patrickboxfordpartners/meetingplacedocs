@@ -7,6 +7,7 @@ import {
   removePages,
   extractPages,
   splitPages,
+  movePageRelative,
 } from '../src/lib/model';
 import type { PageItem } from '../src/lib/types';
 
@@ -95,5 +96,49 @@ describe('model', () => {
     const { first, second } = splitPages(pages, 0);
     expect(first).toHaveLength(0);
     expect(second).toHaveLength(2);
+  });
+});
+describe('movePageRelative', () => {
+  const list = () => [makePage(0), makePage(1), makePage(2), makePage(3)];
+  const ids = (pages: PageItem[]) => pages.map((p) => p.id);
+
+  it('moves a page before another page', () => {
+    expect(ids(movePageRelative(list(), 's1|3', 's1|1', 'before'))).toEqual([
+      's1|0',
+      's1|3',
+      's1|1',
+      's1|2',
+    ]);
+  });
+
+  it('moves a page after another page', () => {
+    expect(ids(movePageRelative(list(), 's1|0', 's1|2', 'after'))).toEqual([
+      's1|1',
+      's1|2',
+      's1|0',
+      's1|3',
+    ]);
+  });
+
+  it('moves a page to the end', () => {
+    expect(ids(movePageRelative(list(), 's1|0', 's1|3', 'after'))).toEqual([
+      's1|1',
+      's1|2',
+      's1|3',
+      's1|0',
+    ]);
+  });
+
+  it('is a no-op for the same page or unknown ids', () => {
+    const pages = list();
+    expect(movePageRelative(pages, 's1|0', 's1|0', 'before')).toBe(pages);
+    expect(movePageRelative(pages, 'nope', 's1|0', 'before')).toBe(pages);
+    expect(movePageRelative(pages, 's1|0', 'nope', 'after')).toBe(pages);
+  });
+
+  it('does not mutate the input', () => {
+    const pages = list();
+    movePageRelative(pages, 's1|3', 's1|0', 'before');
+    expect(ids(pages)).toEqual(['s1|0', 's1|1', 's1|2', 's1|3']);
   });
 });

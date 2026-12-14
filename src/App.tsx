@@ -1,14 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
-import type { PageItem, Rotation, SourceDoc } from './lib/types';
-import { pageId, reorderPage, rotatePage, removePages, extractPages, splitPages } from './lib/model';
+import type { FormValues, PageItem, PlacedText, Rotation, SourceDoc } from './lib/types';
+import { pageId, reorderPage, rotatePage, removePages, extractPages, splitPages, movePageRelative } from './lib/model';
 import { buildPdf, loadSource, clearSourceCache, forgetSource } from './lib/builder';
 import { renderPageToImage, clearThumbnails, releaseDocument } from './lib/thumbnails';
 import { LIMITS } from './lib/limits';
 import { signPdf } from './lib/signing';
 import SignOverlay, { type SignPlacement } from './components/SignOverlay';
+import TextOverlay from './components/TextOverlay';
 
-const SUPPORTED_LABEL = 'PDF';
 const MB = 1024 * 1024;
+
+function formatSize(bytes: number): string {
+  return bytes >= MB ? `${(bytes / MB).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
 
 function downloadBytes(bytes: Uint8Array, fileName: string) {
   const ab = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
@@ -46,7 +50,7 @@ function PageThumb({
   useEffect(() => {
     let cancelled = false;
     setFailed(false);
-    renderPageToImage(cacheKey, bytes, pageIndex, 220, rotation)
+    renderPageToImage(cacheKey, bytes, pageIndex, 260, rotation)
       .then((dataUrl) => {
         if (!cancelled) setImg(dataUrl);
       })
@@ -67,9 +71,7 @@ function PageThumb({
       ) : (
         <div className="thumb-fallback">
           <span className="glyph">📄</span>
-          <span>
-            {failed ? 'Thumbnail unavailable' : 'Loading…'}
-          </span>
+          <span>{failed ? 'Thumbnail unavailable' : 'Loading…'}</span>
         </div>
       )}
     </div>
@@ -82,7 +84,7 @@ export default function App() {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [errors, setErrors] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
-  const [dragOver, setDragOver] = useState(false);
+  const [fileDrag, setFileDrag] = useState(false);
   const [splitAfter, setSplitAfter] = useState(1);
   const [signOpen, setSignOpen] = useState(false);
   const [signCertFile, setSignCertFile] = useState<File | null>(null);
@@ -108,23 +110,48 @@ export default function App() {
   const [buildingPreview, setBuildingPreview] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [previewNonce, setPreviewNonce] = useState(0);
+  const [dragPageId, setDragPageId] = useState<string | null>(null);
+  const [texts, setTexts] = useState<PlacedText[]>([]);
+  const [textOpen, setTextOpen] = useState(false);
+  const [textBytes, setTextBytes] = useState<Uint8Array | null>(null);
+  const [textCount, setTextCount] = useState(0);
+  const [textBuilding, setTextBuilding] = useState(false);
+  const [textError, setTextError] = useState<string | null>(null);
+  const [textNonce, setTextNonce] = useState(0);
+  const [formValues, setFormValues] = useState<FormValues>({});
+  const [notes, setNotes] = useState<string[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const dragPageRef = useRef<string | null>(null);
+  const dragDepth = useRef(0);
 
   const selectedList = extractPages(pages, selectedIds);
+  const edits = { texts, formValues };
 
-  // A file dropped outside the drop zone would make the browser navigate to
-  // it, throwing away the whole working set.
-  useEffect(() => {
-    const block = (e: DragEvent) => {
-      if (e.dataTransfer?.types.includes('Files')) e.preventDefault();
-    };
-    window.addEventListener('dragover', block);
-    window.addEventListener('drop', block);
-    return () => {
-      window.removeEventListener('dragover', block);
-      window.removeEventListener('drop', block);
-    };
-  }, []);
+  function setFormValue(key: string, value: string | boolean | string[]) {
+    setFormValues((prev) => ({ ...prev, [key]: value }));
+    // Changed output invalidates the signature banner.
+    setSignatureResult(null);
+  }
+
+  async function openText() {
+    if (pages.length === 0 || busy) return;
+    setErrors([]);
+    setTextNonce((n) => n + 1);
+    setTextOpen(true);
+    setTextBuilding(true);
+    setTextBytes(null);
+    setTextError(null);
+    try {
+      const built = await buildPdf(sources, pages, edits);
+      setTextBytes(built.bytes);
+      setTextCount(built.pageCount);
+      if (built.warnings.length > 0) setNotes(built.warnings);
+    } catch (err) {
+      setTextError((err as Error)?.message ?? 'Could not build the preview — try closing and reopening.');
+    } finally {
+      setTextBuilding(false);
+    }
+  }
 
   const currentSplitTargets = (() => {
     if (pages.length < 2) return null;
@@ -201,6 +228,59 @@ export default function App() {
     setBusy(false);
   }
 
+  // Files dropped anywhere on the window add to the working set; without the
+  // preventDefault the browser would navigate to the file and lose everything.
+  const addFilesRef = useRef(addFiles);
+  addFilesRef.current = addFiles;
+  useEffect(() => {
+    const hasFiles = (e: DragEvent) => !!e.dataTransfer?.types.includes('Files');
+    const enter = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      dragDepth.current += 1;
+      setFileDrag(true);
+    };
+    const over = (e: DragEvent) => {
+      if (hasFiles(e)) e.preventDefault();
+    };
+    const leave = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      dragDepth.current = Math.max(0, dragDepth.current - 1);
+      if (dragDepth.current === 0) setFileDrag(false);
+    };
+    const drop = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      dragDepth.current = 0;
+      setFileDrag(false);
+      const files = Array.from(e.dataTransfer?.files ?? []);
+      if (files.length > 0) void addFilesRef.current(files);
+    };
+    window.addEventListener('dragenter', enter);
+    window.addEventListener('dragover', over);
+    window.addEventListener('dragleave', leave);
+    window.addEventListener('drop', drop);
+    return () => {
+      window.removeEventListener('dragenter', enter);
+      window.removeEventListener('dragover', over);
+      window.removeEventListener('dragleave', leave);
+      window.removeEventListener('drop', drop);
+    };
+  }, []);
+
+  /** Release a source once no page refers to it: size limit, count, caches. */
+  function releaseOrphanedSources(next: PageItem[]) {
+    const live = new Set(next.map((p) => p.sourceId));
+    setSources((prev) => {
+      const orphaned = prev.filter((s) => !live.has(s.id));
+      for (const s of orphaned) {
+        forgetSource(s.id);
+        void releaseDocument(s.id);
+      }
+      return prev.filter((s) => live.has(s.id));
+    });
+  }
+
   function clearAll() {
     setSources([]);
     setPages([]);
@@ -210,6 +290,9 @@ export default function App() {
     setErrors([]);
     setSignatureResult(null);
     setSignOpen(false);
+    setTexts([]);
+    setFormValues({});
+    setNotes([]);
   }
 
   // --- Signing state (in-memory only — never persisted, never uploaded) ---
@@ -241,9 +324,10 @@ export default function App() {
     setSignOpen(true);
     setBuildingPreview(true);
     try {
-      const built = await buildPdf(sources, pages);
+      const built = await buildPdf(sources, pages, edits);
       setPreparedBytes(built.bytes);
       setPreparedPageCount(built.pageCount);
+      if (built.warnings.length > 0) setNotes(built.warnings);
     } catch (err) {
       setPreviewError(
         (err as Error)?.message ?? 'Could not build the prepared PDF — try closing and reopening the signing flow.'
@@ -329,23 +413,58 @@ export default function App() {
   function handleRemove(id: string) {
     const next = removePages(pages, new Set([id]));
     setPages(next);
-    // A source with no pages left is released, so it stops counting toward
-    // the combined-size limit and the source count.
-    const live = new Set(next.map((p) => p.sourceId));
-    const orphaned = sources.filter((s) => !live.has(s.id));
-    if (orphaned.length > 0) {
-      setSources((prev) => prev.filter((s) => live.has(s.id)));
-      for (const s of orphaned) {
-        forgetSource(s.id);
-        void releaseDocument(s.id);
-      }
-    }
+    releaseOrphanedSources(next);
     setSignatureResult(null);
+    const live = new Set(next.map((p) => p.id));
+    setTexts((prev) => prev.filter((t) => live.has(t.pageId)));
     setSelectedIds((prev) => {
-      const next = new Set(prev);
-      next.delete(id);
-      return next;
+      const nextSel = new Set(prev);
+      nextSel.delete(id);
+      return nextSel;
     });
+  }
+
+  function handleRemoveSource(sourceId: string) {
+    const doomed = new Set(pages.filter((p) => p.sourceId === sourceId).map((p) => p.id));
+    const next = removePages(pages, doomed);
+    setPages(next);
+    releaseOrphanedSources(next);
+    setSignatureResult(null);
+    const live = new Set(next.map((p) => p.id));
+    setTexts((prev) => prev.filter((t) => live.has(t.pageId)));
+    setFormValues((prev) =>
+      Object.fromEntries(Object.entries(prev).filter(([k]) => !k.startsWith(`${sourceId}|`)))
+    );
+    setSelectedIds((prev) => {
+      const nextSel = new Set(prev);
+      for (const id of doomed) nextSel.delete(id);
+      return nextSel;
+    });
+  }
+
+  // --- Page drag-to-reorder ---
+  function handleTileDragStart(e: React.DragEvent, id: string) {
+    e.dataTransfer.setData('text/plain', id);
+    e.dataTransfer.effectAllowed = 'move';
+    dragPageRef.current = id;
+    setDragPageId(id);
+    // Any completed reorder invalidates a previous signed artifact.
+    setSignatureResult(null);
+  }
+
+  function handleTileDragOver(e: React.DragEvent, targetId: string) {
+    if (!dragPageRef.current) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    const rect = e.currentTarget.getBoundingClientRect();
+    const place = e.clientX - rect.left < rect.width / 2 ? 'before' : 'after';
+    const id = dragPageRef.current;
+    setPages((prev) => movePageRelative(prev, id, targetId, place));
+  }
+
+  function handleTileDragEnd() {
+    dragPageRef.current = null;
+    setDragPageId(null);
   }
 
   async function handleDownloadFinal() {
@@ -353,8 +472,9 @@ export default function App() {
     setBusy(true);
     setErrors([]);
     try {
-      const { bytes } = await buildPdf(sources, pages);
-      downloadBytes(bytes, 'pdf-utility-final.pdf');
+      const built = await buildPdf(sources, pages, edits);
+      downloadBytes(built.bytes, 'pdf-utility-final.pdf');
+      setNotes(built.warnings);
     } catch (err) {
       setErrors([(err as Error).message ?? 'Failed to build the final PDF.']);
     } finally {
@@ -367,10 +487,26 @@ export default function App() {
     setBusy(true);
     setErrors([]);
     try {
-      const { bytes } = await buildPdf(sources, selectedList);
-      downloadBytes(bytes, `pdf-utility-extract-${selectedList.length}p.pdf`);
+      const built = await buildPdf(sources, selectedList, edits);
+      downloadBytes(built.bytes, `pdf-utility-extract-${selectedList.length}p.pdf`);
+      setNotes(built.warnings);
     } catch (err) {
       setErrors([(err as Error).message ?? 'Failed to extract the selected pages.']);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleExtractOne(page: PageItem, displayNumber: number) {
+    if (busy) return;
+    setBusy(true);
+    setErrors([]);
+    try {
+      const built = await buildPdf(sources, [page], edits);
+      downloadBytes(built.bytes, `pdf-utility-page-${displayNumber}.pdf`);
+      setNotes(built.warnings);
+    } catch (err) {
+      setErrors([(err as Error).message ?? 'Failed to extract the page.']);
     } finally {
       setBusy(false);
     }
@@ -386,10 +522,11 @@ export default function App() {
     setBusy(true);
     setErrors([]);
     try {
-      const a = await buildPdf(sources, first);
+      const a = await buildPdf(sources, first, edits);
       downloadBytes(a.bytes, 'pdf-utility-part-1.pdf');
-      const b = await buildPdf(sources, second);
+      const b = await buildPdf(sources, second, edits);
       downloadBytes(b.bytes, 'pdf-utility-part-2.pdf');
+      setNotes([...a.warnings, ...b.warnings]);
     } catch (err) {
       setErrors([(err as Error).message ?? 'Failed to split the PDF.']);
     } finally {
@@ -398,16 +535,33 @@ export default function App() {
   }
 
   const sourceById = new Map(sources.map((s) => [s.id, s]));
+  const totalFields = sources.reduce((n, s) => n + (s.formFields?.length ?? 0), 0);
 
   return (
     <div className="app">
-      <header className="topbar">
-        <span className="brand">
-          <span className="mark">📄</span>
-          PDF Utility
+      <header className="appbar">
+        <span className="mark" aria-hidden>
+          📄
         </span>
-        <span className="tag">Milestone 1 — merge &amp; organize</span>
-        <span className="local-note">Local-first · files never leave your browser</span>
+        <div className="doc-title">
+          <strong>Untitled package</strong>
+          <small>
+            {pages.length} page{pages.length === 1 ? '' : 's'} · {sources.length} source
+            {sources.length === 1 ? '' : 's'} · edited locally
+          </small>
+        </div>
+        <div className="appbar-right">
+          <span className="lock">🔒 Local-first</span>
+          <button className="btn" disabled={pages.length === 0 || busy} onClick={clearAll}>
+            Clear all
+          </button>
+          <button className="btn" disabled={pages.length === 0 || busy} onClick={openSigning}>
+            ✎ Sign &amp; download
+          </button>
+          <button className="btn primary" disabled={pages.length === 0 || busy} onClick={handleDownloadFinal}>
+            {busy ? 'Building…' : '⬇ Download final PDF'}
+          </button>
+        </div>
       </header>
 
       {sources.length > 0 && (
@@ -426,12 +580,14 @@ export default function App() {
           <span>
             {errors.map((e, i) => (
               <span key={i}>
-                {i > 0 && ' '}
-                {i > 0 && '·'}{' '}
+                {i > 0 && ' · '}
                 {e}
               </span>
             ))}
           </span>
+          <button className="banner-dismiss" aria-label="Dismiss errors" onClick={() => setErrors([])}>
+            ✕
+          </button>
         </div>
       )}
 
@@ -448,115 +604,392 @@ export default function App() {
         </div>
       )}
 
-      <main className="main">
-        <DropZone
-          dragOver={dragOver}
-          setDragOver={setDragOver}
-          onFiles={addFiles}
-          fileInputRef={fileInputRef}
-        />
-
-        <div className="statusline">
-          <strong>{pages.length}</strong> page{pages.length === 1 ? '' : 's'}
-          {sources.length > 0 && (
-            <span className="pill">
-              {sources.length} source{sources.length === 1 ? '' : 's'}
-            </span>
-          )}
-          {selectedIds.size > 0 && <span className="pill">{selectedIds.size} selected</span>}
-          <span className="pill">{SUPPORTED_LABEL} inputs only</span>
-          <span className="pill">{LIMITS.maxTotalPages}-page limit</span>
+      {notes.length > 0 && (
+        <div className="banner note" role="note">
+          <span className="icon">ℹ</span>
+          <span>
+            {notes.map((n, i) => (
+              <span key={i}>
+                {i > 0 && ' · '}
+                {n}
+              </span>
+            ))}
+          </span>
+          <button className="banner-dismiss" aria-label="Dismiss notices" onClick={() => setNotes([])}>
+            ✕
+          </button>
         </div>
+      )}
 
-        {pages.length === 0 ? (
-          <div className="empty-panel">
-            <div className="glyph">🗂️</div>
-            <h2>Nothing loaded yet</h2>
-            <p>
-              Add one or more PDF files above. The utility works entirely locally — files are read
-              in your browser and are never uploaded. Nothing is saved to disk until you choose
-              to download a new PDF.
-            </p>
+      <div className="body">
+        <aside className="side">
+          <h3>Sources</h3>
+          {sources.map((s) => (
+            <div className="src" key={s.id}>
+              <span className="fico" aria-hidden>
+                PDF
+              </span>
+              <span className="src-info">
+                <b title={s.name}>{s.name}</b>
+                <span>
+                  {s.pageCount} page{s.pageCount === 1 ? '' : 's'} · {formatSize(s.bytes.byteLength)}
+                </span>
+              </span>
+              <button
+                className="x"
+                aria-label={`Remove ${s.name} and its pages`}
+                title="Remove this source and its pages"
+                onClick={() => handleRemoveSource(s.id)}
+              >
+                ✕
+              </button>
+            </div>
+          ))}
+          <button className="add" onClick={() => fileInputRef.current?.click()}>
+            ＋ Add PDF files…
+          </button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="application/pdf,.pdf"
+            multiple
+            hidden
+            onChange={(e) => {
+              void addFiles(Array.from(e.target.files ?? []));
+              // Allow re-adding the same file after removing it.
+              e.target.value = '';
+            }}
+          />
+          <p className="side-hint">
+            or drop files anywhere on the window — PDF only, {LIMITS.maxFileBytes / MB} MB per file,{' '}
+            {LIMITS.maxCombinedBytes / MB} MB total
+          </p>
+
+          <h3>Actions</h3>
+          <button className="act on">
+            <span className="i">▦</span> Organize pages
+          </button>
+          <button className="act" disabled={selectedList.length === 0 || busy} onClick={handleExtract}>
+            <span className="i">⧉</span> Extract selected ({selectedList.length})
+          </button>
+          {pages.length > 1 && (
+            <div className="act-split">
+              <span className="i">✂</span>
+              <label>
+                Split after
+                <select
+                  value={Math.max(1, Math.min(splitAfter, pages.length - 1))}
+                  onChange={(e) => setSplitAfter(Number(e.target.value))}
+                >
+                  {Array.from({ length: pages.length - 1 }, (_, i) => i + 1).map((n) => (
+                    <option key={n} value={n}>
+                      page {n}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button className="btn sm" disabled={busy} onClick={handleSplit}>
+                Split
+              </button>
+            </div>
+          )}
+          <button className="act" disabled={pages.length === 0 || busy} onClick={openSigning}>
+            <span className="i">✎</span> Sign document
+          </button>
+          <button className="act" disabled={pages.length === 0 || busy} onClick={openText}>
+            <span className="i">T</span> Add text{texts.length > 0 ? ` (${texts.length})` : ''}
+          </button>
+
+          {totalFields > 0 && (
+            <>
+              <h3>Form fields</h3>
+              {sources
+                .filter((s) => (s.formFields?.length ?? 0) > 0)
+                .map((s) => (
+                  <div className="form-file" key={s.id}>
+                    <h4>{s.name}</h4>
+                    {(s.formFields ?? []).map((field) => {
+                      const key = `${s.id}|${field.name}`;
+                      if (field.type === 'text') {
+                        return (
+                          <label key={field.name} className="form-field">
+                            {field.name}
+                            {field.multiline ? (
+                              <textarea
+                                rows={2}
+                                value={String(formValues[key] ?? field.value ?? '')}
+                                onChange={(e) => setFormValue(key, e.target.value)}
+                              />
+                            ) : (
+                              <input
+                                value={String(formValues[key] ?? field.value ?? '')}
+                                onChange={(e) => setFormValue(key, e.target.value)}
+                              />
+                            )}
+                          </label>
+                        );
+                      }
+                      if (field.type === 'checkbox') {
+                        return (
+                          <label key={field.name} className="form-check">
+                            <input
+                              type="checkbox"
+                              checked={
+                                formValues[key] !== undefined ? formValues[key] === true : field.value === true
+                              }
+                              onChange={(e) => setFormValue(key, e.target.checked)}
+                            />
+                            <span>{field.name}</span>
+                          </label>
+                        );
+                      }
+                      if (field.type === 'radio') {
+                        return (
+                          <fieldset key={field.name} className="form-field">
+                            <legend>{field.name}</legend>
+                            {(field.options ?? []).map((opt) => (
+                              <label key={opt} className="form-check">
+                                <input
+                                  type="radio"
+                                  name={key}
+                                  checked={(formValues[key] ?? field.value) === opt}
+                                  onChange={() => setFormValue(key, opt)}
+                                />
+                                <span>{opt}</span>
+                              </label>
+                            ))}
+                          </fieldset>
+                        );
+                      }
+                      if (field.type === 'listbox' && field.multiSelect) {
+                        const current = Array.isArray(formValues[key])
+                          ? (formValues[key] as string[])
+                          : Array.isArray(field.value)
+                            ? field.value
+                            : [];
+                        return (
+                          <fieldset key={field.name} className="form-field">
+                            <legend>{field.name}</legend>
+                            {(field.options ?? []).map((opt) => (
+                              <label key={opt} className="form-check">
+                                <input
+                                  type="checkbox"
+                                  checked={current.includes(opt)}
+                                  onChange={(e) =>
+                                    setFormValue(
+                                      key,
+                                      e.target.checked ? [...current, opt] : current.filter((v) => v !== opt)
+                                    )
+                                  }
+                                />
+                                <span>{opt}</span>
+                              </label>
+                            ))}
+                          </fieldset>
+                        );
+                      }
+                      // dropdown (and single-select listbox)
+                      return (
+                        <label key={field.name} className="form-field">
+                          {field.name}
+                          <select
+                            value={String(formValues[key] ?? field.value ?? '')}
+                            onChange={(e) => setFormValue(key, e.target.value)}
+                          >
+                            <option value="">—</option>
+                            {(field.options ?? []).map((opt) => (
+                              <option key={opt} value={opt}>
+                                {opt}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      );
+                    })}
+                  </div>
+                ))}
+              <p className="side-hint">Values are embedded when you download — the form stays fillable.</p>
+            </>
+          )}
+          <div className="note">
+            <span className="icon">⚠</span>
+            <span>
+              <strong>Signatures may be invalidated</strong> by merging or editing. Sources are never
+              altered — every action makes a new PDF.
+            </span>
           </div>
-        ) : (
-          <div className="pages">
-            {pages.map((page, index) => {
-              const source = sourceById.get(page.sourceId);
-              const srcName = source?.name ?? 'unknown source';
-              return (
-                <div key={page.id} className={`page-tile${selectedIds.has(page.id) ? ' selected' : ''}`}>
-                  {source ? (
-                    <PageThumb
-                      cacheKey={source.id}
-                      bytes={source.bytes}
-                      pageIndex={page.sourceIndex}
-                      pageNumber={index + 1}
-                      rotation={page.rotation}
-                    />
-                  ) : (
-                    <div className="thumb thumb-fallback">
-                      <span className="glyph">📄</span>
+          <p className="foot">
+            <strong>Not secure redaction.</strong> This utility prepares and signs PDFs locally in your
+            browser — nothing is uploaded. DOCX conversion is not implemented yet (Milestone 3). Signing
+            uses your local identity certificate; a timestamp authority URL is optional.
+          </p>
+        </aside>
+
+        <main className="canvas">
+          <div className="crumb">
+            <b>Organize pages</b>
+            <span className="crumb-sub">drag to reorder · click a page to select it · hover for actions</span>
+            {selectedIds.size > 0 && <span className="pill">{selectedIds.size} selected</span>}
+          </div>
+
+          {pages.length === 0 ? (
+            <div className="empty-panel">
+              <div className="glyph">🗂️</div>
+              <h2>Nothing loaded yet</h2>
+              <p>
+                Drop PDF files anywhere on this window, or pick them with the button below. Everything
+                is read in your browser and never uploaded — nothing is saved until you choose to
+                download a new PDF.
+              </p>
+              <button className="btn primary" onClick={() => fileInputRef.current?.click()}>
+                Choose PDF files
+              </button>
+            </div>
+          ) : (
+            <div className="pages">
+              {pages.map((page, index) => {
+                const source = sourceById.get(page.sourceId);
+                const srcName = source?.name ?? 'unknown source';
+                const selected = selectedIds.has(page.id);
+                return (
+                  <div
+                    key={page.id}
+                    className={`tile${selected ? ' sel' : ''}${dragPageId === page.id ? ' dragging' : ''}`}
+                    role="checkbox"
+                    aria-checked={selected}
+                    aria-label={`Page ${index + 1} from ${srcName}`}
+                    tabIndex={0}
+                    draggable
+                    onClick={() => handleToggleSelect(page.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        handleToggleSelect(page.id);
+                      }
+                    }}
+                    onDragStart={(e) => handleTileDragStart(e, page.id)}
+                    onDragEnd={handleTileDragEnd}
+                    onDragOver={(e) => handleTileDragOver(e, page.id)}
+                    onDrop={(e) => e.preventDefault()}
+                  >
+                    <span className="handle" aria-hidden>
+                      ⠿
+                    </span>
+                    <div className="check" aria-hidden>
+                      ✓
                     </div>
-                  )}
-                  <div className="body">
-                    <div className="meta">
-                      <span className="num">#{index + 1}</span>
-                      <span className="src" title={srcName}>
-                        {srcName} · p.{page.sourceIndex + 1}
-                      </span>
-                    </div>
-                    <label className="select-checkbox">
-                      <input
-                        type="checkbox"
-                        checked={selectedIds.has(page.id)}
-                        onChange={() => handleToggleSelect(page.id)}
-                        aria-label={`Select page ${index + 1}`}
+                    {source ? (
+                      <PageThumb
+                        cacheKey={source.id}
+                        bytes={source.bytes}
+                        pageIndex={page.sourceIndex}
+                        pageNumber={index + 1}
+                        rotation={page.rotation}
                       />
-                      Select
-                    </label>
-                    <div className="actions">
+                    ) : (
+                      <div className="thumb thumb-fallback">
+                        <span className="glyph">📄</span>
+                      </div>
+                    )}
+                    <div className="hover">
                       <button
-                        className="btn sm icon"
                         title="Move up"
                         aria-label={`Move page ${index + 1} up`}
                         disabled={index === 0}
-                        onClick={() => handleReorder(page.id, 'up')}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleReorder(page.id, 'up');
+                        }}
                       >
                         ▲
                       </button>
                       <button
-                        className="btn sm icon"
                         title="Move down"
                         aria-label={`Move page ${index + 1} down`}
                         disabled={index === pages.length - 1}
-                        onClick={() => handleReorder(page.id, 'down')}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleReorder(page.id, 'down');
+                        }}
                       >
                         ▼
                       </button>
                       <button
-                        className="btn sm icon"
                         title="Rotate 90° clockwise"
                         aria-label={`Rotate page ${index + 1} 90 degrees clockwise`}
-                        onClick={() => handleRotate(page.id)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleRotate(page.id);
+                        }}
                       >
                         ⟳
                       </button>
                       <button
-                        className="btn sm icon"
+                        title="Extract this page"
+                        aria-label={`Extract page ${index + 1}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void handleExtractOne(page, index + 1);
+                        }}
+                      >
+                        ⧉
+                      </button>
+                      <button
                         title="Remove page"
                         aria-label={`Remove page ${index + 1}`}
-                        onClick={() => handleRemove(page.id)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleRemove(page.id);
+                        }}
                       >
                         ✕
                       </button>
                     </div>
+                    <div className="meta">
+                      <span className="num">#{index + 1}</span>
+                      <span className="srcn" title={srcName}>
+                        {srcName} · p.{page.sourceIndex + 1}
+                      </span>
+                    </div>
                   </div>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
+          )}
+        </main>
+      </div>
+
+      {fileDrag && (
+        <div className="drop-overlay">
+          <div className="drop-card">
+            <span className="glyph">⬆</span>
+            <b>Drop PDFs to add them</b>
+            <span>They stay in your browser — nothing is uploaded</span>
           </div>
-        )}
-      </main>
+        </div>
+      )}
+
+      {textOpen && (
+        <TextOverlay
+          preparedBytes={textBytes}
+          pageCount={textCount}
+          pageIds={pages.map((p) => p.id)}
+          nonce={textNonce}
+          building={textBuilding}
+          buildError={textError}
+          items={texts}
+          onCommit={(items) => {
+            setTexts(items);
+            setSignatureResult(null);
+            setTextOpen(false);
+            void releaseDocument(`text-${textNonce}`);
+          }}
+          onCancel={() => {
+            setTextOpen(false);
+            void releaseDocument(`text-${textNonce}`);
+          }}
+        />
+      )}
 
       {signOpen && (
         <SignOverlay
@@ -599,112 +1032,6 @@ export default function App() {
           onCancel={closeSigning}
         />
       )}
-
-      <footer className="controls">
-        <button className="btn" disabled={selectedList.length === 0 || busy} onClick={handleExtract}>
-          Extract selected ({selectedList.length})
-        </button>
-        {pages.length > 1 && (
-          <label className="split-select">
-            Split after
-            <select
-              value={Math.max(1, Math.min(splitAfter, pages.length - 1))}
-              onChange={(e) => setSplitAfter(Number(e.target.value))}
-            >
-              {Array.from({ length: pages.length - 1 }, (_, i) => i + 1).map((n) => (
-                <option key={n} value={n}>
-                  page {n}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        <button className="btn" disabled={pages.length < 2 || busy} onClick={handleSplit}>
-          Split &amp; download
-        </button>
-        <span className="spacer" />
-        <button className="btn danger sm" disabled={pages.length === 0 || busy} onClick={clearAll}>
-          Clear all
-        </button>
-        <button className="btn" disabled={pages.length === 0 || busy} onClick={openSigning}>
-          Sign & download
-        </button>
-        <button className="btn primary" disabled={pages.length === 0 || busy} onClick={handleDownloadFinal}>
-          {busy ? 'Building…' : 'Download final PDF'}
-        </button>
-      </footer>
-
-      <footer className="footer-note">
-        <strong>Not secure redaction.</strong> This utility prepares and signs PDFs locally in your
-        browser — nothing is uploaded. DOCX conversion is not implemented yet (Milestone 3).
-        Signing uses your local identity certificate; a timestamp authority URL is optional.
-      </footer>
-    </div>
-  );
-}
-
-function DropZone({
-  dragOver,
-  setDragOver,
-  onFiles,
-  fileInputRef,
-}: {
-  dragOver: boolean;
-  setDragOver: (v: boolean) => void;
-  onFiles: (files: File[]) => void;
-  fileInputRef: React.RefObject<HTMLInputElement | null>;
-}) {
-  const preventDefaults = (e: React.DragEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-  };
-
-  return (
-    <div
-      className={`dropzone${dragOver ? ' over' : ''}`}
-      role="button"
-      tabIndex={0}
-      aria-label="Add PDF files"
-      onClick={() => fileInputRef.current?.click()}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') fileInputRef.current?.click();
-      }}
-      onDragOver={(e) => {
-        preventDefaults(e);
-        setDragOver(true);
-      }}
-      onDragLeave={(e) => {
-        preventDefaults(e);
-        // Moving onto a child element also fires dragleave on the zone.
-        if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
-        setDragOver(false);
-      }}
-      onDrop={(e) => {
-        preventDefaults(e);
-        setDragOver(false);
-        const files = Array.from(e.dataTransfer.files ?? []);
-        onFiles(files);
-      }}
-    >
-      <p className="drop-title">Add PDF files</p>
-      <p className="drop-sub">Drop one or more PDFs here — or click to open a file picker</p>
-      <span className="btn primary">Choose PDF files</span>
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept="application/pdf,.pdf"
-        multiple
-        onChange={(e) => {
-          const files = Array.from(e.target.files ?? []);
-          onFiles(files);
-          // Allow re-adding the same file after removing it.
-          e.target.value = '';
-        }}
-      />
-      <p className="drop-hint">
-        DOCX, images, and other formats are not supported yet. Limits: {LIMITS.maxFileBytes / MB} MB per
-        file, {LIMITS.maxCombinedBytes / MB} MB total.
-      </p>
     </div>
   );
 }
