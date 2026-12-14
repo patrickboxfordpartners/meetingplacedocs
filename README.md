@@ -4,11 +4,12 @@ Standalone, in-house PDF preparation utility. It prepares a document package loc
 (merge, page organization, text, form fields, visual replacement), then downloads the
 final PDF or signs it locally with a local identity certificate (PAdES).
 
-**Status: Milestone 1 built + signing utility built** — PDF inputs are loaded, validated,
-ordered, rotated, reordered, removed, extracted, split, and merged entirely in the browser, and
-the prepared PDF can be signed locally (PAdES) with a local identity certificate and downloaded.
-DOCX conversion (Milestone 3) and placed text/forms (Milestone 2) are not built yet. The brief's
-Documenso handoff was scratched in favor of an in-repo signing flow.
+**Status: Milestones 1 and 2 built + signing utility built** — PDF inputs are loaded, validated,
+ordered, rotated, reordered, removed, extracted, split, and merged entirely in the browser; text
+can be placed on pages and existing AcroForm fields can be filled; and the prepared PDF can be
+signed locally (PAdES) with a local identity certificate and downloaded. DOCX conversion
+(Milestone 3) and the bounded visual-replacement editor (the rest of Milestone 2) are not built
+yet. The brief's Documenso handoff was scratched in favor of an in-repo signing flow.
 
 See the [project brief](docs/project-brief.md) for the full product direction, safety
 semantics, milestones, and acceptance checklist.
@@ -97,11 +98,20 @@ Stack: TypeScript · React (Vite) · [`@libpdf/core`](https://www.npmjs.com/pack
   invalidates the signature — the signed file is a snapshot and must be re-signed after further
   edits. The visible drawn signature is a presentation marker, not a cryptographic guarantee;
   the PAdES signature is what authenticates the file.
+- Add text: the "Add text" action opens a preview of the prepared PDF where you type text, pick
+  a size, and drag it onto any page; placed boxes can be moved, edited, or deleted, and are drawn
+  into the output at download time (rotation-aware, in unrotated content space).
+- Fill AcroForm fields: when a loaded PDF has fillable fields (text, checkbox, radio, dropdown,
+  multi-select listbox), a "Form fields" section appears in the sidebar with one control per
+  field. The build recreates the fields in the output — the downloaded PDF's form stays
+  fillable, with your values embedded. Fields on pages you remove are dropped; signature and
+  button fields are not fillable here.
 
 ### Not built yet (honest scope)
 
 - DOCX intake — not supported yet (Milestone 3).
-- Add text / AcroForm filling / visual replacement (Milestone 2).
+- Visual replacement (covering boilerplate and drawing replacement text) — the rest of
+  Milestone 2; the placed-text foundation for it is built.
 - Configurable limits UI — limits are constants in `src/lib/limits.ts`.
 - Digital-signature detection UI — the UI warns you that signed PDFs may be invalidated.
 

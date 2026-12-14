@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import type { PageItem, Rotation, SourceDoc } from './lib/types';
+import type { FormValues, PageItem, PlacedText, Rotation, SourceDoc } from './lib/types';
 import { pageId, reorderPage, rotatePage, removePages, extractPages, splitPages, movePageRelative } from './lib/model';
 import { buildPdf, loadSource, clearSourceCache, forgetSource } from './lib/builder';
 import { renderPageToImage, clearThumbnails, releaseDocument } from './lib/thumbnails';
 import { LIMITS } from './lib/limits';
 import { signPdf } from './lib/signing';
 import SignOverlay, { type SignPlacement } from './components/SignOverlay';
+import TextOverlay from './components/TextOverlay';
 
 const MB = 1024 * 1024;
 
@@ -110,11 +111,47 @@ export default function App() {
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [previewNonce, setPreviewNonce] = useState(0);
   const [dragPageId, setDragPageId] = useState<string | null>(null);
+  const [texts, setTexts] = useState<PlacedText[]>([]);
+  const [textOpen, setTextOpen] = useState(false);
+  const [textBytes, setTextBytes] = useState<Uint8Array | null>(null);
+  const [textCount, setTextCount] = useState(0);
+  const [textBuilding, setTextBuilding] = useState(false);
+  const [textError, setTextError] = useState<string | null>(null);
+  const [textNonce, setTextNonce] = useState(0);
+  const [formValues, setFormValues] = useState<FormValues>({});
+  const [notes, setNotes] = useState<string[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const dragPageRef = useRef<string | null>(null);
   const dragDepth = useRef(0);
 
   const selectedList = extractPages(pages, selectedIds);
+  const edits = { texts, formValues };
+
+  function setFormValue(key: string, value: string | boolean | string[]) {
+    setFormValues((prev) => ({ ...prev, [key]: value }));
+    // Changed output invalidates the signature banner.
+    setSignatureResult(null);
+  }
+
+  async function openText() {
+    if (pages.length === 0 || busy) return;
+    setErrors([]);
+    setTextNonce((n) => n + 1);
+    setTextOpen(true);
+    setTextBuilding(true);
+    setTextBytes(null);
+    setTextError(null);
+    try {
+      const built = await buildPdf(sources, pages, edits);
+      setTextBytes(built.bytes);
+      setTextCount(built.pageCount);
+      if (built.warnings.length > 0) setNotes(built.warnings);
+    } catch (err) {
+      setTextError((err as Error)?.message ?? 'Could not build the preview — try closing and reopening.');
+    } finally {
+      setTextBuilding(false);
+    }
+  }
 
   const currentSplitTargets = (() => {
     if (pages.length < 2) return null;
@@ -253,6 +290,9 @@ export default function App() {
     setErrors([]);
     setSignatureResult(null);
     setSignOpen(false);
+    setTexts([]);
+    setFormValues({});
+    setNotes([]);
   }
 
   // --- Signing state (in-memory only — never persisted, never uploaded) ---
@@ -284,9 +324,10 @@ export default function App() {
     setSignOpen(true);
     setBuildingPreview(true);
     try {
-      const built = await buildPdf(sources, pages);
+      const built = await buildPdf(sources, pages, edits);
       setPreparedBytes(built.bytes);
       setPreparedPageCount(built.pageCount);
+      if (built.warnings.length > 0) setNotes(built.warnings);
     } catch (err) {
       setPreviewError(
         (err as Error)?.message ?? 'Could not build the prepared PDF — try closing and reopening the signing flow.'
@@ -374,6 +415,8 @@ export default function App() {
     setPages(next);
     releaseOrphanedSources(next);
     setSignatureResult(null);
+    const live = new Set(next.map((p) => p.id));
+    setTexts((prev) => prev.filter((t) => live.has(t.pageId)));
     setSelectedIds((prev) => {
       const nextSel = new Set(prev);
       nextSel.delete(id);
@@ -387,6 +430,11 @@ export default function App() {
     setPages(next);
     releaseOrphanedSources(next);
     setSignatureResult(null);
+    const live = new Set(next.map((p) => p.id));
+    setTexts((prev) => prev.filter((t) => live.has(t.pageId)));
+    setFormValues((prev) =>
+      Object.fromEntries(Object.entries(prev).filter(([k]) => !k.startsWith(`${sourceId}|`)))
+    );
     setSelectedIds((prev) => {
       const nextSel = new Set(prev);
       for (const id of doomed) nextSel.delete(id);
@@ -424,8 +472,9 @@ export default function App() {
     setBusy(true);
     setErrors([]);
     try {
-      const { bytes } = await buildPdf(sources, pages);
-      downloadBytes(bytes, 'pdf-utility-final.pdf');
+      const built = await buildPdf(sources, pages, edits);
+      downloadBytes(built.bytes, 'pdf-utility-final.pdf');
+      setNotes(built.warnings);
     } catch (err) {
       setErrors([(err as Error).message ?? 'Failed to build the final PDF.']);
     } finally {
@@ -438,8 +487,9 @@ export default function App() {
     setBusy(true);
     setErrors([]);
     try {
-      const { bytes } = await buildPdf(sources, selectedList);
-      downloadBytes(bytes, `pdf-utility-extract-${selectedList.length}p.pdf`);
+      const built = await buildPdf(sources, selectedList, edits);
+      downloadBytes(built.bytes, `pdf-utility-extract-${selectedList.length}p.pdf`);
+      setNotes(built.warnings);
     } catch (err) {
       setErrors([(err as Error).message ?? 'Failed to extract the selected pages.']);
     } finally {
@@ -452,8 +502,9 @@ export default function App() {
     setBusy(true);
     setErrors([]);
     try {
-      const { bytes } = await buildPdf(sources, [page]);
-      downloadBytes(bytes, `pdf-utility-page-${displayNumber}.pdf`);
+      const built = await buildPdf(sources, [page], edits);
+      downloadBytes(built.bytes, `pdf-utility-page-${displayNumber}.pdf`);
+      setNotes(built.warnings);
     } catch (err) {
       setErrors([(err as Error).message ?? 'Failed to extract the page.']);
     } finally {
@@ -471,10 +522,11 @@ export default function App() {
     setBusy(true);
     setErrors([]);
     try {
-      const a = await buildPdf(sources, first);
+      const a = await buildPdf(sources, first, edits);
       downloadBytes(a.bytes, 'pdf-utility-part-1.pdf');
-      const b = await buildPdf(sources, second);
+      const b = await buildPdf(sources, second, edits);
       downloadBytes(b.bytes, 'pdf-utility-part-2.pdf');
+      setNotes([...a.warnings, ...b.warnings]);
     } catch (err) {
       setErrors([(err as Error).message ?? 'Failed to split the PDF.']);
     } finally {
@@ -483,6 +535,7 @@ export default function App() {
   }
 
   const sourceById = new Map(sources.map((s) => [s.id, s]));
+  const totalFields = sources.reduce((n, s) => n + (s.formFields?.length ?? 0), 0);
 
   return (
     <div className="app">
@@ -548,6 +601,23 @@ export default function App() {
             {signatureResult.signedAt.toLocaleString()}. The signed file is a snapshot: any further
             edit invalidates this signature — re-sign after further edits.
           </span>
+        </div>
+      )}
+
+      {notes.length > 0 && (
+        <div className="banner note" role="note">
+          <span className="icon">ℹ</span>
+          <span>
+            {notes.map((n, i) => (
+              <span key={i}>
+                {i > 0 && ' · '}
+                {n}
+              </span>
+            ))}
+          </span>
+          <button className="banner-dismiss" aria-label="Dismiss notices" onClick={() => setNotes([])}>
+            ✕
+          </button>
         </div>
       )}
 
@@ -626,7 +696,121 @@ export default function App() {
           <button className="act" disabled={pages.length === 0 || busy} onClick={openSigning}>
             <span className="i">✎</span> Sign document
           </button>
+          <button className="act" disabled={pages.length === 0 || busy} onClick={openText}>
+            <span className="i">T</span> Add text{texts.length > 0 ? ` (${texts.length})` : ''}
+          </button>
 
+          {totalFields > 0 && (
+            <>
+              <h3>Form fields</h3>
+              {sources
+                .filter((s) => (s.formFields?.length ?? 0) > 0)
+                .map((s) => (
+                  <div className="form-file" key={s.id}>
+                    <h4>{s.name}</h4>
+                    {(s.formFields ?? []).map((field) => {
+                      const key = `${s.id}|${field.name}`;
+                      if (field.type === 'text') {
+                        return (
+                          <label key={field.name} className="form-field">
+                            {field.name}
+                            {field.multiline ? (
+                              <textarea
+                                rows={2}
+                                value={String(formValues[key] ?? field.value ?? '')}
+                                onChange={(e) => setFormValue(key, e.target.value)}
+                              />
+                            ) : (
+                              <input
+                                value={String(formValues[key] ?? field.value ?? '')}
+                                onChange={(e) => setFormValue(key, e.target.value)}
+                              />
+                            )}
+                          </label>
+                        );
+                      }
+                      if (field.type === 'checkbox') {
+                        return (
+                          <label key={field.name} className="form-check">
+                            <input
+                              type="checkbox"
+                              checked={
+                                formValues[key] !== undefined ? formValues[key] === true : field.value === true
+                              }
+                              onChange={(e) => setFormValue(key, e.target.checked)}
+                            />
+                            <span>{field.name}</span>
+                          </label>
+                        );
+                      }
+                      if (field.type === 'radio') {
+                        return (
+                          <fieldset key={field.name} className="form-field">
+                            <legend>{field.name}</legend>
+                            {(field.options ?? []).map((opt) => (
+                              <label key={opt} className="form-check">
+                                <input
+                                  type="radio"
+                                  name={key}
+                                  checked={(formValues[key] ?? field.value) === opt}
+                                  onChange={() => setFormValue(key, opt)}
+                                />
+                                <span>{opt}</span>
+                              </label>
+                            ))}
+                          </fieldset>
+                        );
+                      }
+                      if (field.type === 'listbox' && field.multiSelect) {
+                        const current = Array.isArray(formValues[key])
+                          ? (formValues[key] as string[])
+                          : Array.isArray(field.value)
+                            ? field.value
+                            : [];
+                        return (
+                          <fieldset key={field.name} className="form-field">
+                            <legend>{field.name}</legend>
+                            {(field.options ?? []).map((opt) => (
+                              <label key={opt} className="form-check">
+                                <input
+                                  type="checkbox"
+                                  checked={current.includes(opt)}
+                                  onChange={(e) =>
+                                    setFormValue(
+                                      key,
+                                      e.target.checked ? [...current, opt] : current.filter((v) => v !== opt)
+                                    )
+                                  }
+                                />
+                                <span>{opt}</span>
+                              </label>
+                            ))}
+                          </fieldset>
+                        );
+                      }
+                      // dropdown (and single-select listbox)
+                      return (
+                        <label key={field.name} className="form-field">
+                          {field.name}
+                          <select
+                            value={String(formValues[key] ?? field.value ?? '')}
+                            onChange={(e) => setFormValue(key, e.target.value)}
+                          >
+                            <option value="">—</option>
+                            {(field.options ?? []).map((opt) => (
+                              <option key={opt} value={opt}>
+                                {opt}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      );
+                    })}
+                  </div>
+                ))}
+              <p className="side-hint">Values are embedded when you download — the form stays fillable.</p>
+            </>
+          )}
           <div className="note">
             <span className="icon">⚠</span>
             <span>
@@ -783,6 +967,28 @@ export default function App() {
             <span>They stay in your browser — nothing is uploaded</span>
           </div>
         </div>
+      )}
+
+      {textOpen && (
+        <TextOverlay
+          preparedBytes={textBytes}
+          pageCount={textCount}
+          pageIds={pages.map((p) => p.id)}
+          nonce={textNonce}
+          building={textBuilding}
+          buildError={textError}
+          items={texts}
+          onCommit={(items) => {
+            setTexts(items);
+            setSignatureResult(null);
+            setTextOpen(false);
+            void releaseDocument(`text-${textNonce}`);
+          }}
+          onCancel={() => {
+            setTextOpen(false);
+            void releaseDocument(`text-${textNonce}`);
+          }}
+        />
       )}
 
       {signOpen && (
