@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormValues, PageItem, PlacedText, Rotation, SourceDoc } from './lib/types';
-import { pageId, reorderPage, rotatePage, removePages, extractPages, splitPages, movePageRelative } from './lib/model';
+import { pageId, reorderPage, rotatePage, removePages, extractPages, splitPages, movePageRelative, includesCoverText } from './lib/model';
 import { buildPdf, loadSource, signPdf } from './lib/processing';
 import { renderPageToImage, clearThumbnails, releaseDocument } from './lib/thumbnails';
 import { loadLimits, saveLimits, type LimitsConfig } from './lib/limits';
@@ -9,6 +9,8 @@ import SignOverlay, { type SignPlacement } from './components/SignOverlay';
 import TextOverlay from './components/TextOverlay';
 import PrintOverlay from './components/PrintOverlay';
 import LimitsDialog from './components/LimitsDialog';
+import ReviewOverlay from './components/ReviewOverlay';
+import ConfirmExportDialog from './components/ConfirmExportDialog';
 import { convertDocxToPdf, convertedName, isDocName, isDocxName } from './lib/docx';
 
 const MB = 1024 * 1024;
@@ -149,6 +151,14 @@ export default function App() {
   const [printDoc, setPrintDoc] = useState<{ name: string; bytes: Uint8Array } | null>(null);
   const [limits, setLimits] = useState<LimitsConfig>(() => loadLimits());
   const [limitsOpen, setLimitsOpen] = useState(false);
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [reviewBytes, setReviewBytes] = useState<Uint8Array | null>(null);
+  const [reviewCount, setReviewCount] = useState(0);
+  const [reviewBuilding, setReviewBuilding] = useState(false);
+  const [reviewError, setReviewError] = useState<string | null>(null);
+  const [reviewNonce, setReviewNonce] = useState(0);
+  const [reviewWarnings, setReviewWarnings] = useState<string[]>([]);
+  const [pendingExport, setPendingExport] = useState<{ label: string; run: () => void } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const printInputRef = useRef<HTMLInputElement>(null);
   const dragPageRef = useRef<string | null>(null);
@@ -354,6 +364,8 @@ export default function App() {
     setNotes([]);
     setPrintDoc(null);
     setConverting(null);
+    setReviewOpen(false);
+    setPendingExport(null);
   }
 
   // --- Signing state (in-memory only — never persisted, never uploaded) ---
@@ -528,23 +540,56 @@ export default function App() {
     setDragPageId(null);
   }
 
-  async function handleDownloadFinal() {
+  // --- Review before download (the brief's preview step) ---
+  async function openReview() {
     if (pages.length === 0 || busy) return;
-    setBusy(true);
     setErrors([]);
+    setReviewNonce((n) => n + 1);
+    setReviewOpen(true);
+    setReviewBuilding(true);
+    setReviewBytes(null);
+    setReviewError(null);
     try {
       const built = await buildPdf(sources, pages, edits, limits);
-      downloadBytes(built.bytes, 'pdf-utility-final.pdf');
-      setNotes(built.warnings);
+      setReviewBytes(built.bytes);
+      setReviewCount(built.pageCount);
+      setReviewWarnings(built.warnings);
     } catch (err) {
-      setErrors([(err as Error).message ?? 'Failed to build the final PDF.']);
+      setReviewError((err as Error)?.message ?? 'Could not build the review — try closing and reopening.');
     } finally {
-      setBusy(false);
+      setReviewBuilding(false);
     }
   }
 
-  async function handleExtract() {
+  function closeReview() {
+    setReviewOpen(false);
+    void releaseDocument(`review-${reviewNonce}`);
+    setReviewBytes(null);
+    setReviewCount(0);
+    setReviewBuilding(false);
+    setReviewError(null);
+  }
+
+  function handleReviewDownload() {
+    if (!reviewBytes) return;
+    downloadBytes(reviewBytes, 'pdf-utility-final.pdf');
+    if (reviewWarnings.length > 0) setNotes(reviewWarnings);
+    closeReview();
+  }
+
+  /** Route an export through the not-redaction confirmation when its pages include cover text. */
+  function guardExport(pagesToExport: PageItem[], label: string, run: () => void) {
+    const ids = new Set(pagesToExport.map((p) => p.id));
+    if (includesCoverText(texts, ids)) setPendingExport({ label, run });
+    else run();
+  }
+
+  function handleExtract() {
     if (selectedList.length === 0 || busy) return;
+    guardExport(selectedList, `extract ${selectedList.length} page${selectedList.length === 1 ? '' : 's'}`, runExtract);
+  }
+
+  async function runExtract() {
     setBusy(true);
     setErrors([]);
     try {
@@ -558,8 +603,12 @@ export default function App() {
     }
   }
 
-  async function handleExtractOne(page: PageItem, displayNumber: number) {
+  function handleExtractOne(page: PageItem, displayNumber: number) {
     if (busy) return;
+    guardExport([page], `extract page ${displayNumber}`, () => void runExtractOne(page, displayNumber));
+  }
+
+  async function runExtractOne(page: PageItem, displayNumber: number) {
     setBusy(true);
     setErrors([]);
     try {
@@ -580,6 +629,10 @@ export default function App() {
       setErrors(['Split needs at least two pages.']);
       return;
     }
+    guardExport(pages, 'split the package', () => void runSplit(first, second));
+  }
+
+  async function runSplit(first: PageItem[], second: PageItem[]) {
     setBusy(true);
     setErrors([]);
     try {
@@ -627,8 +680,8 @@ export default function App() {
           <button className="btn" disabled={pages.length === 0 || busy} onClick={openSigning}>
             ✎ Sign &amp; download
           </button>
-          <button className="btn primary" disabled={pages.length === 0 || busy} onClick={handleDownloadFinal}>
-            {busy ? 'Building…' : '⬇ Download final PDF'}
+          <button className="btn primary" disabled={pages.length === 0 || busy} onClick={openReview}>
+            {busy ? 'Building…' : '⬇ Review & download'}
           </button>
         </div>
       </header>
@@ -1077,6 +1130,31 @@ export default function App() {
         <PrintOverlay fileName={printDoc.name} bytes={printDoc.bytes} onClose={() => setPrintDoc(null)} />
       )}
 
+      {reviewOpen && (
+        <ReviewOverlay
+          bytes={reviewBytes}
+          pageCount={reviewCount}
+          building={reviewBuilding}
+          buildError={reviewError}
+          nonce={reviewNonce}
+          coverWarning={includesCoverText(texts, new Set(pages.map((p) => p.id)))}
+          onDownload={handleReviewDownload}
+          onCancel={closeReview}
+        />
+      )}
+
+      {pendingExport && (
+        <ConfirmExportDialog
+          label={pendingExport.label}
+          onConfirm={() => {
+            const run = pendingExport.run;
+            setPendingExport(null);
+            run();
+          }}
+          onCancel={() => setPendingExport(null)}
+        />
+      )}
+
       {limitsOpen && (
         <LimitsDialog
           limits={limits}
@@ -1148,6 +1226,7 @@ export default function App() {
           }
           onSign={handleSignAndDownload}
           onCancel={closeSigning}
+          coverWarning={texts.some((t) => t.cover !== undefined)}
         />
       )}
     </div>

@@ -814,6 +814,11 @@ body {
   border-radius: 2px;
 }
 
+/* Review overlay + export confirmation */
+.review-body { flex-direction: column; }
+.review-body .cover-warn { margin: 14px 18px 0; }
+.review-view { width: min(620px, 100%); }
+
 /* Limits dialog + signed-source chip */
 .limits-modal {
   max-width: 470px;

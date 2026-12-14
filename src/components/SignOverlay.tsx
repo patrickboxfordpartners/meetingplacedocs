@@ -13,6 +13,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RenderTask } from 'pdfjs-dist';
 import { getSharedDocument, renderDensity } from '../lib/thumbnails';
+import CoverWarning from './CoverWarning';
 import {
   rectFromFractions,
   clampChipFractions,
@@ -58,6 +59,8 @@ interface Props {
   onPlacement: (pageIndex: number, placement: SignPlacement | null) => void;
   onSign: () => void;
   onCancel: () => void;
+  /** True when the prepared build includes visual replacement (cover) text */
+  coverWarning?: boolean;
 }
 
 type Drag = {
@@ -236,6 +239,7 @@ export default function SignOverlay(props: Props) {
 
         <div className="sign-modal-body">
           <aside className="sign-sidebar">
+            {props.coverWarning && <CoverWarning />}
             <label className="sign-field">
               Certificate (.p12/.pfx)
               <input

@@ -8,7 +8,9 @@ import {
   extractPages,
   splitPages,
   movePageRelative,
+  includesCoverText,
 } from '../src/lib/model';
+import type { PlacedText } from '../src/lib/types';
 import type { PageItem } from '../src/lib/types';
 
 function makePage(index: number, rotation: 0 | 90 | 180 | 270 = 0): PageItem {
@@ -142,3 +144,24 @@ describe('movePageRelative', () => {
     expect(ids(pages)).toEqual(['s1|0', 's1|1', 's1|2', 's1|3']);
   });
 });
+
+describe('includesCoverText', () => {
+  const placed = (pid: string, cover?: string): PlacedText => ({
+    id: `t-${pid}-${cover ?? 'plain'}`,
+    pageId: pid,
+    text: 'x',
+    size: 12,
+    rect: { x: 0, y: 0, width: 10, height: 10 },
+    cover,
+  });
+
+  it('is true only when a cover text sits on an included page', () => {
+    expect(includesCoverText([placed('s1|0', '#ffffff')], new Set(['s1|0']))).toBe(true);
+    // Cover text on a page that is not part of the export does not trigger it.
+    expect(includesCoverText([placed('s1|0', '#ffffff')], new Set(['s1|1']))).toBe(false);
+    // Plain placed text never triggers it.
+    expect(includesCoverText([placed('s1|0')], new Set(['s1|0']))).toBe(false);
+    expect(includesCoverText([], new Set(['s1|0']))).toBe(false);
+  });
+});
+

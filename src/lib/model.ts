@@ -1,4 +1,4 @@
-import type { PageItem, Rotation } from './types';
+import type { PageItem, PlacedText, Rotation } from './types';
 
 /** Stable id for a (source, page) pair. */
 export const pageId = (sourceId: string, sourceIndex: number): string =>
@@ -82,4 +82,12 @@ export function splitPages(
 ): { first: PageItem[]; second: PageItem[] } {
   const n = Math.max(0, Math.min(splitAfterCount, pages.length));
   return { first: pages.slice(0, n), second: pages.slice(n) };
+}
+
+/**
+ * True when any placed cover (visual replacement) text sits on one of the
+ * given pages — those exports must show the not-redaction warning first.
+ */
+export function includesCoverText(texts: PlacedText[], pageIds: Set<string>): boolean {
+  return texts.some((t) => t.cover !== undefined && pageIds.has(t.pageId));
 }

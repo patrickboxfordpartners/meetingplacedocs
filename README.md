@@ -89,7 +89,9 @@ Local-first: no uploads, no backend.
   page or a whole source; click a page to select it.
 - Extract the selected pages into a new PDF.
 - Split at a page boundary into two PDFs.
-- Download the final merged PDF.
+- Review before download: the download button opens a preview of the exact built PDF (every
+  page, rendered in the browser) so you can check it before saving — the previewed file is the
+  downloaded file, nothing changes after that step.
 - Client-side limits, configurable in the "Resource limits" dialog: per-file size (default 50 MB),
   combined input size (default 150 MB), total pages (default 200), processing time per operation
   (default 60 s), and output size per PDF (default 150 MB). Values are validated and saved in this
@@ -123,7 +125,8 @@ Local-first: no uploads, no backend.
   with a color (default white) before the replacement text is drawn, covering boilerplate or
   other content beneath it. **This is not redaction** — the covered content stays in the file
   and remains selectable, searchable, and extractable, and the UI says so whenever the option
-  is on. True redaction is a separate future project.
+  is on — and again at export time: in the review, in the signing flow, and as a confirmation
+  before extract or split. True redaction is a separate future project.
 - DOCX intake: drop a .docx and it is converted to PDF in the browser (docx-preview renders the
   document, a page packer flows it into the document's own page size, and pages are rasterized
   at 2x). **The converted pages are images** — text is not selectable, form fields do not carry
