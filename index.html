@@ -93,6 +93,58 @@
       a.contact:hover {
         background: #1d4ed8;
       }
+      #signup {
+        margin-bottom: 16px;
+      }
+      #signup label {
+        display: block;
+        font-size: 14px;
+        color: #94a3b8;
+        margin-bottom: 10px;
+      }
+      .signup-row {
+        display: flex;
+        gap: 10px;
+        max-width: 440px;
+        margin: 0 auto;
+      }
+      .signup-row input {
+        flex: 1;
+        min-width: 0;
+        padding: 12px 14px;
+        border-radius: 10px;
+        border: 1px solid #334155;
+        background: #1e293b;
+        color: #e2e8f0;
+        font-size: 15px;
+      }
+      .signup-row input:focus {
+        outline: 2px solid #2563eb;
+        outline-offset: 1px;
+      }
+      .signup-row button {
+        flex: none;
+        padding: 12px 22px;
+        border: 0;
+        border-radius: 10px;
+        background: #2563eb;
+        color: #fff;
+        font-weight: 600;
+        font-size: 15px;
+        cursor: pointer;
+      }
+      .signup-row button:hover {
+        background: #1d4ed8;
+      }
+      .signup-note {
+        margin-top: 12px;
+        font-size: 14px;
+        color: #86efac;
+        min-height: 20px;
+      }
+      .signup-note.error {
+        color: #fca5a5;
+      }
       p.note {
         margin-top: 16px;
         font-size: 13px;
@@ -113,10 +165,70 @@
         <li><span>✍️</span>Sign locally with your own certificate and verify signatures on received files</li>
         <li><span>🔒</span>Private by design — every byte stays on your device</li>
       </ul>
-      <a class="contact" href="mailto:patrick@boxfordpartners.com?subject=Meeting%20Place%20Docs%20license">
-        Contact us about licensing
-      </a>
+<form id="signup" novalidate>
+        <label for="signup-email">Get early access — leave your email and we'll be in touch:</label>
+        <div class="signup-row">
+          <input
+            id="signup-email"
+            name="email"
+            type="email"
+            required
+            placeholder="you@company.com"
+            autocomplete="email"
+          />
+          <button type="submit">Notify me</button>
+        </div>
+        <p class="signup-note" id="signup-note" role="status"></p>
+      </form>
       <p class="note">Meeting Place Docs is a Boxford Partners product, currently in early access.</p>
     </main>
+    <script>
+      // Delivery target for early-access signups.
+      const OWNER_EMAIL = 'patrick@boxfordpartners.com';
+      // When a Web3Forms access key is set, signups are relayed to the
+      // owner's inbox automatically. Until then the form opens the
+      // visitor's own mail app with a prefilled message instead.
+      const WEB3FORMS_ACCESS_KEY = '';
+
+      const form = document.getElementById('signup');
+      const email = document.getElementById('signup-email');
+      const note = document.getElementById('signup-note');
+
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const address = email.value.trim();
+        note.classList.remove('error');
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) {
+          note.textContent = 'Please enter a valid email address.';
+          note.classList.add('error');
+          return;
+        }
+        if (WEB3FORMS_ACCESS_KEY) {
+          try {
+            const res = await fetch('https://api.web3forms.com/submit', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+              body: JSON.stringify({
+                access_key: WEB3FORMS_ACCESS_KEY,
+                subject: 'Meeting Place Docs — early access request',
+                email: address,
+              }),
+            });
+            if (!res.ok) throw new Error('relay failed');
+            note.textContent = 'Thanks — we will be in touch soon.';
+            form.reset();
+            return;
+          } catch {
+            // Fall through to the mail-client path below.
+          }
+        }
+        const subject = encodeURIComponent('Meeting Place Docs — early access request');
+        const body = encodeURIComponent(
+          'Hi,\n\nPlease let me know when Meeting Place Docs is available.\n\nMy email: ' + address + '\n'
+        );
+        note.textContent = 'Opening your email app to complete the sign-up…';
+        window.location.href = 'mailto:' + OWNER_EMAIL + '?subject=' + subject + '&body=' + body;
+      });
+    </script>
   </body>
 </html>
