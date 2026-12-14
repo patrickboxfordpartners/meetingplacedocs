@@ -57,16 +57,23 @@ export default function TextOverlay(props: Props) {
   const [draft, setDraft] = useState<PlacedText[]>(() => props.items.map((i) => ({ ...i })));
   const [editorText, setEditorText] = useState('');
   const [editorSize, setEditorSize] = useState(16);
+  const [coverMode, setCoverMode] = useState(false);
+  const [coverColor, setCoverColor] = useState('#ffffff');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
   const [ghost, setGhost] = useState<Ghost | null>(null);
   const ghostRef = useRef<Ghost | null>(null);
   const dragRef = useRef<Drag | null>(null);
   const pageInfoRef = useRef<Map<number, PageInfo>>(new Map());
-  const editorRef = useRef({ text: '', size: 16 });
-  editorRef.current = { text: editorText, size: editorSize };
+  const editorRef = useRef({ text: '', size: 16, cover: undefined as string | undefined });
 
   const selected = draft.find((i) => i.id === selectedId) ?? null;
+
+  editorRef.current = {
+    text: selected ? selected.text : editorText,
+    size: selected ? selected.size : editorSize,
+    cover: selected ? selected.cover : coverMode ? coverColor : undefined,
+  };
 
   // Lock body scroll and support Escape while the overlay is open.
   useEffect(() => {
@@ -134,6 +141,7 @@ export default function TextOverlay(props: Props) {
           text: editorRef.current.text,
           size: editorRef.current.size,
           rect,
+          cover: editorRef.current.cover,
         };
         setDraft((prev) => [...prev, item]);
         setSelectedId(item.id);
@@ -174,6 +182,8 @@ export default function TextOverlay(props: Props) {
     setSelectedId(id);
     setEditorText(item.text);
     setEditorSize(item.size);
+    setCoverMode(item.cover !== undefined);
+    if (item.cover) setCoverColor(item.cover);
   }
 
   function applyEdits(text: string, size: number) {
@@ -239,6 +249,42 @@ export default function TextOverlay(props: Props) {
               />
             </label>
 
+            <label className="cover-row">
+              <input
+                type="checkbox"
+                checked={selected ? selected.cover !== undefined : coverMode}
+                onChange={(e) => {
+                  const on = e.target.checked;
+                  setCoverMode(on);
+                  if (selectedId) {
+                    setDraft((prev) =>
+                      prev.map((i) => (i.id === selectedId ? { ...i, cover: on ? coverColor : undefined } : i))
+                    );
+                  }
+                }}
+              />
+              <span>Cover what's underneath</span>
+              <input
+                type="color"
+                value={selected?.cover ?? coverColor}
+                aria-label="Cover color"
+                onChange={(e) => {
+                  const color = e.target.value;
+                  setCoverColor(color);
+                  if (selectedId) {
+                    setDraft((prev) =>
+                      prev.map((i) => (i.id === selectedId && i.cover ? { ...i, cover: color } : i))
+                    );
+                  }
+                }}
+              />
+            </label>
+            {(selected ? selected.cover !== undefined : coverMode) && (
+              <p className="cover-warn" role="note">
+                Visual only — <strong>not redaction</strong>. The covered content stays in the file
+                and can still be selected, searched, or extracted.
+              </p>
+            )}
             <div
               className="text-pill"
               role="button"
@@ -277,6 +323,7 @@ export default function TextOverlay(props: Props) {
                     }}
                   >
                     <span className="text-item-page">p.{props.pageIds.indexOf(item.pageId) + 1}</span>
+                    {item.cover && <span className="cover-dot" style={{ background: item.cover }} aria-hidden />}
                     <span className="text-item-snippet">{item.text || '(empty)'}</span>
                     <button
                       className="x"
@@ -311,6 +358,13 @@ export default function TextOverlay(props: Props) {
                     ghost={ghost && ghost.pageIndex === i ? ghost : null}
                     ghostText={drag?.kind === 'new' ? editorText : null}
                     ghostSize={editorSize}
+                    ghostCover={
+                      drag?.kind === 'new'
+                        ? coverMode
+                          ? coverColor
+                          : undefined
+                        : draft.find((item) => item.id === drag?.id)?.cover
+                    }
                     selectedId={selectedId}
                     onRegister={(pageIndex, info) => {
                       if (info) pageInfoRef.current.set(pageIndex, info);
@@ -353,6 +407,7 @@ function TextPage({
   ghost,
   ghostText,
   ghostSize,
+  ghostCover,
   selectedId,
   onRegister,
   onChipDown,
@@ -368,6 +423,7 @@ function TextPage({
   ghost: Ghost | null;
   ghostText: string | null;
   ghostSize: number;
+  ghostCover?: string;
   selectedId: string | null;
   onRegister: (pageIndex: number, info: PageInfo | null) => void;
   onChipDown: (id: string, fw: number, fh: number, relX: number, relY: number) => void;
@@ -483,7 +539,10 @@ function TextPage({
         )}
 
         {ghostStyle && (
-          <div className="text-chip ghost" style={ghostStyle}>
+          <div
+            className="text-chip ghost"
+            style={{ ...ghostStyle, ...(ghostCover ? { background: ghostCover } : {}) }}
+          >
             <span
               className="text-chip-content"
               style={viewport ? { fontSize: `${ghostSize * viewport.scale}px` } : undefined}
@@ -501,7 +560,7 @@ function TextPage({
             <div
               key={item.id}
               className={`text-chip${item.id === selectedId ? ' on' : ''}`}
-              style={css}
+              style={{ ...css, ...(item.cover ? { background: item.cover } : {}) }}
               role="button"
               aria-label={`Move or edit the text "${item.text.slice(0, 30)}"`}
               onPointerDown={(e) => {

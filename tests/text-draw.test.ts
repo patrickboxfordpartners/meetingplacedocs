@@ -90,3 +90,76 @@ describe('buildPdf with placed text', () => {
     expect(rotatedText).not.toContain('shouldbeskipped');
   });
 });
+
+describe('visual replacement (cover + text)', () => {
+  async function makeBoilerplateSource(rotation: Rotation): Promise<SourceDoc> {
+    counter += 1;
+    const pdf = PDF.create();
+    const page = pdf.addPage({ width: 612, height: 792 });
+    page.drawText('BOILERPLATE-123', { x: 50, y: 700, size: 12 });
+    if (rotation) page.setRotation(rotation);
+    return {
+      id: `t${counter}`,
+      name: 'boiler.pdf',
+      bytes: await pdf.save(),
+      pageCount: 1,
+      pageRotations: [rotation],
+    };
+  }
+
+  it('covers the original visually but leaves it extractable (NOT redaction)', async () => {
+    const source = await makeBoilerplateSource(0);
+    const { bytes } = await buildPdf([source], [item(source, 0, 0)], {
+      texts: [
+        {
+          id: 'x1',
+          pageId: pageId(source.id, 0),
+          text: 'Meeting Place',
+          size: 14,
+          rect: { x: 40, y: 690, width: 300, height: 30 },
+          cover: '#ffffff',
+        },
+      ],
+    });
+    const text = (await PDF.load(bytes)).getPage(0)?.extractText().text ?? '';
+    // The replacement text is drawn...
+    expect(text).toContain('Meeting Place');
+    // ...and the covered original stays in the content stream: this is a
+    // visual cover, not redaction. This assertion documents that contract.
+    expect(text).toContain('BOILERPLATE-123');
+  });
+
+  it('draws cover and replacement text on a rotated page', async () => {
+    const source = await makeBoilerplateSource(90);
+    const { bytes } = await buildPdf([source], [item(source, 0, 90)], {
+      texts: [
+        {
+          id: 'x1',
+          pageId: pageId(source.id, 0),
+          text: 'rotated cover here',
+          size: 14,
+          rect: { x: 40, y: 690, width: 300, height: 30 },
+          cover: '#000000',
+        },
+      ],
+    });
+    const page = (await PDF.load(bytes)).getPage(0);
+    const raw = page?.extractText().text ?? '';
+    // Text drawn with a rotate transform extracts in a scrambled order;
+    // assert on character content instead of sequence.
+    const counts = (s: string) => {
+      const m = new Map<string, number>();
+      for (const ch of s.replace(/\s+/g, '')) m.set(ch, (m.get(ch) ?? 0) + 1);
+      return m;
+    };
+    const containsChars = (haystack: string, needle: string) => {
+      const h = counts(haystack);
+      for (const [ch, n] of counts(needle)) {
+        if ((h.get(ch) ?? 0) < n) return false;
+      }
+      return true;
+    };
+    expect(containsChars(raw, 'rotated cover here')).toBe(true);
+    expect(raw).toContain('BOILERPLATE-123');
+  });
+});

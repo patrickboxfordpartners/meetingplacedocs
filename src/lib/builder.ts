@@ -168,7 +168,13 @@ export async function buildPdf(
     for (const text of edits.texts) {
       const position = positionById.get(text.pageId);
       if (position === undefined) continue;
-      drawPlacedText(out, { pageIndex: position, rect: text.rect, text: text.text, size: text.size });
+      drawPlacedText(out, {
+        pageIndex: position,
+        rect: text.rect,
+        text: text.text,
+        size: text.size,
+        cover: text.cover,
+      });
     }
   }
 

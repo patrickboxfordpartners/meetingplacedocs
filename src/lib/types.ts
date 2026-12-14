@@ -68,4 +68,10 @@ export interface PlacedText {
   size: number;
   /** Bounding box in unrotated content space (points) */
   rect: PlacementRect;
+  /**
+   * When set (CSS hex color), the box is filled with this color before the
+   * text is drawn, visually covering what is underneath. Visual only — the
+   * covered content stays in the file. NOT redaction.
+   */
+  cover?: string;
 }
