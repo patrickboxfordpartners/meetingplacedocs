@@ -87,6 +87,11 @@ export function clearSourceCache(): void {
   sourceCache.clear();
 }
 
+/** Drop one cached source document, once no page refers to it any more. */
+export function forgetSource(id: string): void {
+  sourceCache.delete(id);
+}
+
 /**
  * Assemble a new PDF from the ordered page list.
  *
@@ -106,17 +111,36 @@ export async function buildPdf(
     throw new Error('Nothing to build: the page list is empty.');
   }
 
+  // Every copy call duplicates the fonts and images its pages share, so all
+  // the pages wanted from one source are copied together and put in order
+  // afterwards. Copying page by page made the output many times larger.
+  const wanted = new Map<string, number[]>();
+  ordered.forEach((page, position) => {
+    const positions = wanted.get(page.sourceId);
+    if (positions) positions.push(position);
+    else wanted.set(page.sourceId, [position]);
+  });
+
   const out = PDF.create();
-  for (const page of ordered) {
-    const source = await loadedSource(sources, page.sourceId);
-    const [newPage] = await out.copyPagesFrom(source, [page.sourceIndex]);
-    newPage.setRotation(page.rotation);
+  // layout[i] is the output position of the page currently at index i.
+  const layout: number[] = [];
+  for (const [sourceId, positions] of wanted) {
+    const source = await loadedSource(sources, sourceId);
+    const copied = await out.copyPagesFrom(
+      source,
+      positions.map((position) => ordered[position].sourceIndex)
+    );
+    copied.forEach((page, i) => page.setRotation(ordered[positions[i]].rotation));
+    layout.push(...positions);
+  }
+
+  for (let target = 0; target < layout.length; target++) {
+    const current = layout.indexOf(target, target);
+    if (current === target) continue;
+    out.movePage(current, target);
+    layout.splice(target, 0, layout.splice(current, 1)[0]);
   }
 
   const bytes = await out.save();
   return { bytes, pageCount: ordered.length };
-}
-
-export function buildPages(sources: SourceDoc[], ordered: PageItem[]) {
-  return buildPdf(sources, ordered);
 }

@@ -22,5 +22,3 @@ export interface PageItem {
   /** Rotation of the source page as loaded. */
   originalRotation: Rotation;
 }
-
-export type RotationDir = 'up' | 'down';

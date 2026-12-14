@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { randomBytes } from 'node:crypto';
+import { crc32, deflateSync } from 'node:zlib';
 import { PDF } from '@libpdf/core';
 import { buildPdf, loadSource } from '../src/lib/builder';
 import { pageId } from '../src/lib/model';
@@ -33,6 +35,33 @@ function makeItem(source: SourceDoc, sourceIndex: number, rotation: Rotation = 0
     rotation,
     originalRotation: rotation,
   };
+}
+
+/** An incompressible RGB PNG, so a duplicated copy shows up in the file size. */
+function noisePng(width: number, height: number): Uint8Array {
+  const chunk = (type: string, data: Buffer): Buffer => {
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(data.length, 0);
+    const body = Buffer.concat([Buffer.from(type, 'ascii'), data]);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(body) >>> 0, 0);
+    return Buffer.concat([length, body, crc]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header[8] = 8; // bit depth
+  header[9] = 2; // color type RGB
+  const rows: Buffer[] = [];
+  for (let y = 0; y < height; y++) rows.push(Buffer.from([0]), randomBytes(width * 3));
+  return new Uint8Array(
+    Buffer.concat([
+      Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+      chunk('IHDR', header),
+      chunk('IDAT', deflateSync(Buffer.concat(rows))),
+      chunk('IEND', Buffer.alloc(0)),
+    ])
+  );
 }
 
 describe('builder', () => {
@@ -116,5 +145,42 @@ describe('builder', () => {
     const pdf = PDF.create();
     const bytes = await pdf.save();
     await expect(loadSource('empty.pdf', bytes)).rejects.toThrow(/no pages/i);
+  });
+  it('keeps the chosen order when pages from two sources are interleaved', async () => {
+    // Each page gets its own width, so the output order can be read back.
+    const sized = async (widths: number[]): Promise<SourceDoc> => {
+      const source = await makeFixture(widths.length);
+      const pdf = PDF.create();
+      for (const width of widths) pdf.addPage({ width, height: 800 });
+      return { ...source, bytes: await pdf.save() };
+    };
+    const a = await sized([101, 102, 103]);
+    const b = await sized([201, 202]);
+
+    const ordered = [makeItem(b, 1), makeItem(a, 2), makeItem(a, 0, 90), makeItem(b, 0), makeItem(a, 1)];
+    const { bytes } = await buildPdf([a, b], ordered);
+
+    const pages = (await PDF.load(bytes)).getPages();
+    expect(pages.map((p) => p.getMediaBox().width)).toEqual([202, 103, 101, 201, 102]);
+    expect(pages.map((p) => p.rotation)).toEqual([0, 0, 90, 0, 0]);
+  });
+
+  it('does not duplicate a resource shared by every page', async () => {
+    const pageCount = 12;
+    const pdf = PDF.create();
+    const image = pdf.embedPng(noisePng(64, 64));
+    for (let i = 0; i < pageCount; i++) {
+      pdf.addPage({ width: 612, height: 800 }).drawImage(image, { x: 50, y: 50, width: 200, height: 200 });
+    }
+    const source: SourceDoc = {
+      ...(await makeFixture(pageCount)),
+      bytes: await pdf.save(),
+    };
+
+    const ordered = Array.from({ length: pageCount }, (_, i) => makeItem(source, i));
+    const { bytes } = await buildPdf([source], ordered);
+
+    // One copy of the image, not one per page.
+    expect(bytes.byteLength).toBeLessThan(source.bytes.byteLength * 2);
   });
 });

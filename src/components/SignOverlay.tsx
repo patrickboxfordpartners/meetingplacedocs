@@ -11,7 +11,8 @@
  * browser. Nothing here is sent anywhere.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { getSharedDocument } from '../lib/thumbnails';
+import type { RenderTask } from 'pdfjs-dist';
+import { getSharedDocument, renderDensity } from '../lib/thumbnails';
 import {
   rectFromFractions,
   clampChipFractions,
@@ -35,6 +36,8 @@ interface Props {
   building: boolean;
   buildError: string | null;
   signingBusy: boolean;
+  /** Why the last signing attempt failed, shown inside the dialog */
+  signError: string | null;
   strokes: number;
   signatureDataUrl: string | null;
   signCertFile: File | null;
@@ -149,6 +152,10 @@ export default function SignOverlay(props: Props) {
         if (commit) {
           const rect = commit(current.fx, current.fy, current.fw, current.fh);
           props.onPlacement(current.pageIndex, { ...current, rect });
+          // Dragging a placed chip onto another page moves it there.
+          if (drag.kind === 'move' && drag.pageIndex !== undefined && drag.pageIndex !== current.pageIndex) {
+            props.onPlacement(drag.pageIndex, null);
+          }
         }
       }
     };
@@ -216,7 +223,13 @@ export default function SignOverlay(props: Props) {
                 : `${pageCount} page${pageCount === 1 ? '' : 's'} — place the signature on the page where it should appear`}
             </p>
           </div>
-          <button className="icon-close" onClick={onCancel} aria-label="Close signing" title="Close">
+          <button
+            className="icon-close"
+            onClick={onCancel}
+            disabled={signingBusy}
+            aria-label="Close signing"
+            title="Close"
+          >
             ✕
           </button>
         </header>
@@ -327,10 +340,17 @@ export default function SignOverlay(props: Props) {
           </div>
         </div>
 
+        {props.signError && (
+          <div className="sign-error" role="alert">
+            <span className="icon">✕</span>
+            <span>{props.signError}</span>
+          </div>
+        )}
+
         <footer className="sign-modal-footer">
           <span className="footer-hint">{hint}</span>
           <span className="spacer" />
-          <button className="btn" onClick={onCancel}>
+          <button className="btn" onClick={onCancel} disabled={signingBusy}>
             Cancel
           </button>
           <button className="btn primary" disabled={!canSign} onClick={onSign}>
@@ -361,6 +381,7 @@ function SignaturePad({
   const isDrawing = useRef(false);
   const lastPos = useRef<{ x: number; y: number } | null>(null);
   const strokeCount = useRef(0);
+  const strokeHasInk = useRef(false);
   const lastDataUrl = useRef<string | null>(null);
 
   // Size the canvas once we can measure it; content is cleared on resize so
@@ -390,6 +411,7 @@ function SignaturePad({
     if (!canvas) return;
     canvas.setPointerCapture(e.pointerId);
     isDrawing.current = true;
+    strokeHasInk.current = false;
     lastPos.current = pos(e);
   }
 
@@ -409,6 +431,7 @@ function SignaturePad({
     ctx.moveTo(lastPos.current.x, lastPos.current.y);
     ctx.lineTo(cur.x, cur.y);
     ctx.stroke();
+    strokeHasInk.current = true;
     lastPos.current = cur;
   }
 
@@ -421,6 +444,8 @@ function SignaturePad({
     } catch {
       // not captured — fine
     }
+    // A tap leaves no ink, so it must not count as a signature.
+    if (!strokeHasInk.current) return;
     // Completed stroke — capture the signature.
     strokeCount.current += 1;
     const canvas = canvasRef.current;
@@ -543,22 +568,27 @@ function PreparedPage({
 
   useEffect(() => {
     let cancelled = false;
+    let task: RenderTask | null = null;
     let commit: ((fx: number, fy: number, fw: number, fh: number) => PlacementRect) | null = null;
     (async () => {
       setStatus('loading');
       try {
         const doc = await getSharedDocument(`prepared-${nonce}`, bytes);
         const page = await doc.getPage(pageIndex + 1);
+        const canvas = canvasRef.current;
+        // PDF.js refuses a second render on a canvas that is still being
+        // drawn, so a run that was cleaned up must never start one.
+        if (cancelled || !canvas) return;
         const base = page.getViewport({ scale: 1 });
         const scale = targetWidth / base.width;
         const viewport = page.getViewport({ scale });
-        const canvas = canvasRef.current;
-        if (!canvas) return;
-        canvas.width = Math.round(viewport.width);
-        canvas.height = Math.round(viewport.height);
-        await page.render({ canvas, viewport }).promise;
+        const renderViewport = page.getViewport({ scale: scale * renderDensity() });
+        canvas.width = Math.round(renderViewport.width);
+        canvas.height = Math.round(renderViewport.height);
+        task = page.render({ canvas, viewport: renderViewport });
+        await task.promise;
         if (cancelled) return;
-        setSize({ w: canvas.width, h: canvas.height });
+        setSize({ w: Math.round(viewport.width), h: Math.round(viewport.height) });
         setStatus('ready');
         commit = (fx, fy, fw, fh) =>
           rectFromFractions(
@@ -577,6 +607,7 @@ function PreparedPage({
     })();
     return () => {
       cancelled = true;
+      task?.cancel();
       if (commit) onRegisterCommit(pageIndex, null);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
