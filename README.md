@@ -8,8 +8,8 @@ final PDF or signs it locally with a local identity certificate (PAdES).
 ordered, rotated, reordered, removed, extracted, split, and merged entirely in the browser; text
 can be placed on pages and existing AcroForm fields can be filled; and the prepared PDF can be
 signed locally (PAdES) with a local identity certificate and downloaded. DOCX conversion
-(Milestone 3) and the bounded visual-replacement editor (the rest of Milestone 2) are not built
-yet. The brief's Documenso handoff was scratched in favor of an in-repo signing flow.
+(Milestone 3) is not built yet. The brief's Documenso handoff was scratched in favor of an
+in-repo signing flow.
 
 See the [project brief](docs/project-brief.md) for the full product direction, safety
 semantics, milestones, and acceptance checklist.
@@ -106,12 +106,15 @@ Stack: TypeScript · React (Vite) · [`@libpdf/core`](https://www.npmjs.com/pack
   field. The build recreates the fields in the output — the downloaded PDF's form stays
   fillable, with your values embedded. Fields on pages you remove are dropped; signature and
   button fields are not fillable here.
+- Visual replacement: in the "Add text" flow, "Cover what's underneath" fills the placed box
+  with a color (default white) before the replacement text is drawn, covering boilerplate or
+  other content beneath it. **This is not redaction** — the covered content stays in the file
+  and remains selectable, searchable, and extractable, and the UI says so whenever the option
+  is on. True redaction is a separate future project.
 
 ### Not built yet (honest scope)
 
 - DOCX intake — not supported yet (Milestone 3).
-- Visual replacement (covering boilerplate and drawing replacement text) — the rest of
-  Milestone 2; the placed-text foundation for it is built.
 - Configurable limits UI — limits are constants in `src/lib/limits.ts`.
 - Digital-signature detection UI — the UI warns you that signed PDFs may be invalidated.
 
