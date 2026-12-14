@@ -11,6 +11,7 @@ import PrintOverlay from './components/PrintOverlay';
 import LimitsDialog from './components/LimitsDialog';
 import ReviewOverlay from './components/ReviewOverlay';
 import ConfirmExportDialog from './components/ConfirmExportDialog';
+import SignaturesDialog from './components/SignaturesDialog';
 import { convertDocxToPdf, convertedName, isDocName, isDocxName } from './lib/docx';
 
 const MB = 1024 * 1024;
@@ -152,6 +153,7 @@ export default function App() {
   const [limits, setLimits] = useState<LimitsConfig>(() => loadLimits());
   const [limitsOpen, setLimitsOpen] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
+  const [verifySource, setVerifySource] = useState<SourceDoc | null>(null);
   const [reviewBytes, setReviewBytes] = useState<Uint8Array | null>(null);
   const [reviewCount, setReviewCount] = useState(0);
   const [reviewBuilding, setReviewBuilding] = useState(false);
@@ -768,7 +770,15 @@ export default function App() {
               <span className="src-info">
                 <b title={s.name}>
                   {s.name}
-                  {(s.signedSignatureCount ?? 0) > 0 && <span className="src-signed">signed</span>}
+                  {(s.signedSignatureCount ?? 0) > 0 && (
+                    <button
+                      className="src-signed signed-btn"
+                      title="Check the digital signatures in this file"
+                      onClick={() => setVerifySource(s)}
+                    >
+                      signed
+                    </button>
+                  )}
                 </b>
                 <span>
                   {s.pageCount} page{s.pageCount === 1 ? '' : 's'} · {formatSize(s.bytes.byteLength)}
@@ -1132,6 +1142,13 @@ export default function App() {
         <PrintOverlay fileName={printDoc.name} bytes={printDoc.bytes} onClose={() => setPrintDoc(null)} />
       )}
 
+      {verifySource && (
+        <SignaturesDialog
+          sourceName={verifySource.name}
+          bytes={verifySource.bytes}
+          onClose={() => setVerifySource(null)}
+        />
+      )}
       {reviewOpen && (
         <ReviewOverlay
           bytes={reviewBytes}

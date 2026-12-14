@@ -870,3 +870,79 @@ body {
   font-weight: 600;
   vertical-align: middle;
 }
+.signed-btn {
+  cursor: pointer;
+  font-family: inherit;
+}
+.signed-btn:hover {
+  background: #fde68a;
+  border-color: #f59e0b;
+}
+
+/* Signature verification dialog */
+.sig-card {
+  border: 1px solid #e2e8f0;
+  border-left-width: 4px;
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  background: #fff;
+}
+.sig-card.sig-ok {
+  border-left-color: #16a34a;
+}
+.sig-card.sig-warn {
+  border-left-color: #d97706;
+}
+.sig-card.sig-bad {
+  border-left-color: #dc2626;
+}
+.sig-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.sig-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  flex: none;
+}
+.sig-ok .sig-dot {
+  background: #16a34a;
+}
+.sig-warn .sig-dot {
+  background: #d97706;
+}
+.sig-bad .sig-dot {
+  background: #dc2626;
+}
+.sig-ok .sig-status b {
+  color: #15803d;
+}
+.sig-warn .sig-status b {
+  color: #b45309;
+}
+.sig-bad .sig-status b {
+  color: #b91c1c;
+}
+.sig-field {
+  color: #64748b;
+  font-size: 12px;
+}
+.sig-line {
+  margin: 2px 0;
+  font-size: 13px;
+  color: #334155;
+}
+.sig-flag {
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  color: #475569;
+  font-size: 10px;
+  font-weight: 600;
+}

@@ -28,6 +28,7 @@ semantics, milestones, and acceptance checklist.
   source PDFs in a single ordered output.
 - Add text at a chosen position with adjustable size.
 - Fill existing AcroForm fields (text, checkbox, radio, dropdown) where supported.
+- Check the digital signatures in a loaded PDF (integrity and signer details).
 - Visually replace boilerplate text (see the redaction warning below).
 
 ## Safety semantics (enforced in UI, docs, logs, and API naming)
@@ -39,6 +40,10 @@ semantics, milestones, and acceptance checklist.
 - **Existing digital signatures may be invalidated** by any modification. Warn before
   editing signed input PDFs. A signature is applied by the user after preparation is complete;
   any subsequent edit invalidates it — the signed artifact is a snapshot.
+- **Signature checking is integrity-only.** The “signed” chip on a signed source opens a
+  verification dialog: it cryptographically confirms the file has not changed since signing
+  and shows the signer's declared identity and certificate dates. A browser has no
+  certificate trust store, so signer trust is reported, never confirmed.
 - **Scanned/image-only pages** are not directly editable text. OCR is a separate
   capability; do not present image-only pages as editable text.
 - **Fail safely.** Reject encrypted, malformed, unsupported, or resource-exhausting
