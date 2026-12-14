@@ -4,12 +4,12 @@ Standalone, in-house PDF preparation utility. It prepares a document package loc
 (merge, page organization, text, form fields, visual replacement), then downloads the
 final PDF or signs it locally with a local identity certificate (PAdES).
 
-**Status: Milestones 1 and 2 built + signing utility built** — PDF inputs are loaded, validated,
-ordered, rotated, reordered, removed, extracted, split, and merged entirely in the browser; text
-can be placed on pages and existing AcroForm fields can be filled; and the prepared PDF can be
-signed locally (PAdES) with a local identity certificate and downloaded. DOCX conversion
-(Milestone 3) is not built yet. The brief's Documenso handoff was scratched in favor of an
-in-repo signing flow.
+**Status: Milestones 1–3 built + signing utility built** — PDF and DOCX inputs are loaded,
+validated, ordered, rotated, reordered, removed, extracted, split, and merged entirely in the
+browser (DOCX files are converted to PDF locally on intake); text can be placed on pages,
+existing AcroForm fields can be filled, and boilerplate can be visually covered; and the
+prepared PDF can be signed locally (PAdES) with a local identity certificate and downloaded.
+The brief's Documenso handoff was scratched in favor of an in-repo signing flow.
 
 See the [project brief](docs/project-brief.md) for the full product direction, safety
 semantics, milestones, and acceptance checklist.
@@ -72,7 +72,9 @@ npm run build      # production build into dist/
 
 Stack: TypeScript · React (Vite) · [`@libpdf/core`](https://www.npmjs.com/package/@libpdf/core)
 (PDF load/merge/copy/page operations — MIT) · [`pdfjs-dist`](https://www.npmjs.com/package/pdfjs-dist)
-(page rendering — preview thumbnails, MIT). Local-first: no uploads, no backend.
+(page rendering — preview thumbnails, MIT) · docx-preview (DOCX rendering, Apache-2.0) ·
+html2canvas + jsPDF (DOCX→PDF raster pipeline, both MIT — lazy-loaded with the converter).
+Local-first: no uploads, no backend.
 
 ### What is built
 
@@ -111,10 +113,16 @@ Stack: TypeScript · React (Vite) · [`@libpdf/core`](https://www.npmjs.com/pack
   other content beneath it. **This is not redaction** — the covered content stays in the file
   and remains selectable, searchable, and extractable, and the UI says so whenever the option
   is on. True redaction is a separate future project.
+- DOCX intake: drop a .docx and it is converted to PDF in the browser (docx-preview renders the
+  document, a page packer flows it into the document's own page size, and pages are rasterized
+  at 2x). **The converted pages are images** — text is not selectable, form fields do not carry
+  over, and the UI says so in a notice. The legacy .doc format is rejected with a clear message.
+  For perfect fidelity there is a "DOCX print view" in the sidebar: it renders the document and
+  opens the browser's print dialog so you can "Save as PDF" with real, selectable text, then
+  drop that PDF back in. Both paths are fully local — nothing is uploaded.
 
 ### Not built yet (honest scope)
 
-- DOCX intake — not supported yet (Milestone 3).
 - Configurable limits UI — limits are constants in `src/lib/limits.ts`.
 - Digital-signature detection UI — the UI warns you that signed PDFs may be invalidated.
 

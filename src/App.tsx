@@ -7,6 +7,8 @@ import { LIMITS } from './lib/limits';
 import { signPdf } from './lib/signing';
 import SignOverlay, { type SignPlacement } from './components/SignOverlay';
 import TextOverlay from './components/TextOverlay';
+import PrintOverlay from './components/PrintOverlay';
+import { convertDocxToPdf, convertedName, isDocName, isDocxName } from './lib/docx';
 
 const MB = 1024 * 1024;
 
@@ -120,7 +122,10 @@ export default function App() {
   const [textNonce, setTextNonce] = useState(0);
   const [formValues, setFormValues] = useState<FormValues>({});
   const [notes, setNotes] = useState<string[]>([]);
+  const [converting, setConverting] = useState<string | null>(null);
+  const [printDoc, setPrintDoc] = useState<{ name: string; bytes: Uint8Array } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const printInputRef = useRef<HTMLInputElement>(null);
   const dragPageRef = useRef<string | null>(null);
   const dragDepth = useRef(0);
 
@@ -168,6 +173,7 @@ export default function App() {
     const newErrors: string[] = [];
     const newSources: SourceDoc[] = [];
     const newPages: PageItem[] = [];
+    const conversionNotes: string[] = [];
     let projectedBytes = sources.reduce((sum, s) => sum + s.bytes.byteLength, 0);
     let projectedPages = pages.length;
 
@@ -175,12 +181,13 @@ export default function App() {
       const name = file.name;
       const lower = name.toLowerCase();
 
-      if (lower.endsWith('.docx') || lower.endsWith('.doc')) {
-        newErrors.push(`"${name}" is a Word document. DOCX conversion is not implemented yet (Milestone 3) — convert it to PDF first.`);
+      if (isDocName(lower)) {
+        newErrors.push(`"${name}" is an old-format .doc file — save it as .docx or PDF first.`);
         continue;
       }
-      if (!lower.endsWith('.pdf')) {
-        newErrors.push(`"${name}" is not a PDF. Only PDF files are accepted for now.`);
+      const isDocx = isDocxName(lower);
+      if (!lower.endsWith('.pdf') && !isDocx) {
+        newErrors.push(`"${name}" is not a PDF or DOCX. Only those formats are accepted for now.`);
         continue;
       }
       if (file.size > LIMITS.maxFileBytes) {
@@ -195,7 +202,23 @@ export default function App() {
 
       try {
         const bytes = new Uint8Array(await file.arrayBuffer());
-        const source = await loadSource(name, bytes);
+        let source: SourceDoc;
+        if (isDocx) {
+          setConverting(`Converting "${name}"…`);
+          try {
+            const converted = await convertDocxToPdf(name, bytes, (stage) =>
+              setConverting(`"${name}" — ${stage}`)
+            );
+            source = await loadSource(convertedName(name), converted.bytes);
+            conversionNotes.push(
+              `"${name}" was converted to PDF in your browser. Pages are images — text is not selectable and form fields do not carry over. For real text, use the DOCX print view.`
+            );
+          } finally {
+            setConverting(null);
+          }
+        } else {
+          source = await loadSource(name, bytes);
+        }
         if (projectedPages + source.pageCount > LIMITS.maxTotalPages) {
           newErrors.push(`"${name}" would exceed the page-count limit (${LIMITS.maxTotalPages} pages total).`);
           continue;
@@ -217,6 +240,9 @@ export default function App() {
       }
     }
 
+    if (conversionNotes.length > 0) {
+      setNotes((prev) => [...prev, ...conversionNotes]);
+    }
     if (newSources.length > 0) {
       setSources((prev) => [...prev, ...newSources]);
       setPages((prev) => [...prev, ...newPages]);
@@ -293,6 +319,8 @@ export default function App() {
     setTexts([]);
     setFormValues({});
     setNotes([]);
+    setPrintDoc(null);
+    setConverting(null);
   }
 
   // --- Signing state (in-memory only — never persisted, never uploaded) ---
@@ -604,6 +632,13 @@ export default function App() {
         </div>
       )}
 
+      {converting && (
+        <div className="banner note" role="status">
+          <span className="icon">⏳</span>
+          <span>{converting} The file stays in your browser — long documents can take a moment.</span>
+        </div>
+      )}
+
       {notes.length > 0 && (
         <div className="banner note" role="note">
           <span className="icon">ℹ</span>
@@ -651,7 +686,7 @@ export default function App() {
           <input
             ref={fileInputRef}
             type="file"
-            accept="application/pdf,.pdf"
+            accept="application/pdf,.pdf,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
             multiple
             hidden
             onChange={(e) => {
@@ -660,9 +695,26 @@ export default function App() {
               e.target.value = '';
             }}
           />
+          <button className="add" onClick={() => printInputRef.current?.click()}>
+            ⎙ DOCX print view (perfect fidelity)
+          </button>
+          <input
+            ref={printInputRef}
+            type="file"
+            accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            hidden
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              if (!file) return;
+              void file.arrayBuffer().then((buf) => {
+                setPrintDoc({ name: file.name, bytes: new Uint8Array(buf) });
+              });
+            }}
+          />
           <p className="side-hint">
-            or drop files anywhere on the window — PDF only, {LIMITS.maxFileBytes / MB} MB per file,{' '}
-            {LIMITS.maxCombinedBytes / MB} MB total
+            or drop files anywhere on the window — PDF or DOCX (auto-converted to image pages),{' '}
+            {LIMITS.maxFileBytes / MB} MB per file, {LIMITS.maxCombinedBytes / MB} MB total
           </p>
 
           <h3>Actions</h3>
@@ -820,7 +872,7 @@ export default function App() {
           </div>
           <p className="foot">
             <strong>Not secure redaction.</strong> This utility prepares and signs PDFs locally in your
-            browser — nothing is uploaded. DOCX conversion is not implemented yet (Milestone 3). Signing
+            browser — nothing is uploaded. DOCX files are converted locally (image pages; the print view keeps text real). Signing
             uses your local identity certificate; a timestamp authority URL is optional.
           </p>
         </aside>
@@ -837,7 +889,7 @@ export default function App() {
               <div className="glyph">🗂️</div>
               <h2>Nothing loaded yet</h2>
               <p>
-                Drop PDF files anywhere on this window, or pick them with the button below. Everything
+                Drop PDF or DOCX files anywhere on this window, or pick them with the button below. Everything
                 is read in your browser and never uploaded — nothing is saved until you choose to
                 download a new PDF.
               </p>
@@ -967,6 +1019,10 @@ export default function App() {
             <span>They stay in your browser — nothing is uploaded</span>
           </div>
         </div>
+      )}
+
+      {printDoc && (
+        <PrintOverlay fileName={printDoc.name} bytes={printDoc.bytes} onClose={() => setPrintDoc(null)} />
       )}
 
       {textOpen && (
