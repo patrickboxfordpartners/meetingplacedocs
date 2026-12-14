@@ -343,7 +343,9 @@ body {
 }
 .sign-field input[type="password"],
 .sign-field input[type="text"],
-.sign-field input[type="url"] {
+.sign-field input[type="email"],
+.sign-field input[type="url"],
+.sign-field textarea {
   border: 1px solid var(--line-strong);
   border-radius: 9px;
   background: #fff;
@@ -354,7 +356,33 @@ body {
   padding: 8px 10px;
   width: 100%;
 }
-.sign-field input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.sign-field input:focus, .sign-field textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.sign-field textarea { resize: vertical; min-height: 72px; font-family: inherit; line-height: 1.45; }
+
+/* Banner send action + disabled primary link */
+.banner-action {
+  flex: none;
+  align-self: center;
+  margin-left: 12px;
+  padding: 5px 12px;
+  border-radius: 8px;
+  border: 1px solid #15803d;
+  background: #16a34a;
+  color: #fff;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.banner-action:hover { background: #15803d; }
+.btn.disabled, a.btn.disabled {
+  opacity: 0.45;
+  pointer-events: auto;
+  cursor: not-allowed;
+  text-decoration: none;
+}
+a.btn { text-decoration: none; display: inline-block; }
 .sign-field input[type="file"] {
   border: 1px solid var(--line-strong);
   border-radius: 9px;

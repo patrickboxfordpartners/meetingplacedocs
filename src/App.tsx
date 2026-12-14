@@ -12,6 +12,7 @@ import LimitsDialog from './components/LimitsDialog';
 import ReviewOverlay from './components/ReviewOverlay';
 import ConfirmExportDialog from './components/ConfirmExportDialog';
 import SignaturesDialog from './components/SignaturesDialog';
+import SendDialog from './components/SendDialog';
 import { convertDocxToPdf, convertedName, isDocName, isDocxName } from './lib/docx';
 
 const MB = 1024 * 1024;
@@ -127,6 +128,8 @@ export default function App() {
     reason?: string;
     location?: string;
     signedAt: Date;
+    bytes: Uint8Array;
+    fileName: string;
   } | null>(null);
   const [signerName, setSignerName] = useState('');
   const [signaturePng, setSignaturePng] = useState<Uint8Array | null>(null);
@@ -154,6 +157,7 @@ export default function App() {
   const [limitsOpen, setLimitsOpen] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [verifySource, setVerifySource] = useState<SourceDoc | null>(null);
+  const [sendOpen, setSendOpen] = useState(false);
   const [reviewBytes, setReviewBytes] = useState<Uint8Array | null>(null);
   const [reviewCount, setReviewCount] = useState(0);
   const [reviewBuilding, setReviewBuilding] = useState(false);
@@ -455,6 +459,8 @@ export default function App() {
         reason: result.reason,
         location: result.location,
         signedAt: result.signedAt,
+        bytes: result.bytes,
+        fileName: 'pdf-utility-signed.pdf',
       });
       setErrors([]);
       // Clear the password and certificate from memory state immediately.
@@ -732,6 +738,9 @@ export default function App() {
             {signatureResult.signedAt.toLocaleString()}. The signed file is a snapshot: any further
             edit invalidates this signature — re-sign after further edits.
           </span>
+          <button className="banner-action" onClick={() => setSendOpen(true)}>
+            Send by email…
+          </button>
         </div>
       )}
 
@@ -1142,6 +1151,13 @@ export default function App() {
         <PrintOverlay fileName={printDoc.name} bytes={printDoc.bytes} onClose={() => setPrintDoc(null)} />
       )}
 
+      {sendOpen && signatureResult && (
+        <SendDialog
+          fileName={signatureResult.fileName}
+          bytes={signatureResult.bytes}
+          onClose={() => setSendOpen(false)}
+        />
+      )}
       {verifySource && (
         <SignaturesDialog
           sourceName={verifySource.name}
