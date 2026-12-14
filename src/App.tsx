@@ -47,28 +47,50 @@ function PageThumb({
 }) {
   const [img, setImg] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
+  const [visible, setVisible] = useState(false);
+  const hostRef = useRef<HTMLDivElement>(null);
+
+  // Only pages near the viewport render: drawing every page of a large,
+  // image-heavy package at once locks the main thread for minutes.
+  useEffect(() => {
+    const el = hostRef.current;
+    if (!el) return;
+    if (typeof IntersectionObserver === 'undefined') {
+      setVisible(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => setVisible(entries.some((e) => e.isIntersecting)),
+      { rootMargin: '300px 0px' }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   // The previous image stays up while a rotated one renders, so rotating
   // does not flash the loading placeholder.
   useEffect(() => {
+    if (!visible) return;
     let cancelled = false;
+    const controller = new AbortController();
     setFailed(false);
-    renderPageToImage(cacheKey, bytes, pageIndex, 260, rotation)
+    renderPageToImage(cacheKey, bytes, pageIndex, 260, rotation, controller.signal)
       .then((dataUrl) => {
         if (!cancelled) setImg(dataUrl);
       })
-      .catch(() => {
-        if (cancelled) return;
+      .catch((err) => {
+        if (cancelled || (err as Error)?.name === 'AbortError') return;
         setImg(null);
         setFailed(true);
       });
     return () => {
       cancelled = true;
+      controller.abort();
     };
-  }, [cacheKey, bytes, pageIndex, rotation]);
+  }, [visible, cacheKey, bytes, pageIndex, rotation]);
 
   return (
-    <div className="thumb">
+    <div className="thumb" ref={hostRef}>
       {img ? (
         <img src={img} alt={`Thumbnail of page ${pageNumber}`} draggable={false} />
       ) : (

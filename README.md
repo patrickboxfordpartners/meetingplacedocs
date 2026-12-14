@@ -82,7 +82,9 @@ Local-first: no uploads, no backend.
   each file is loaded and validated against @libpdf/core before it enters the working set.
 - Workspace layout: a sidebar lists the loaded sources and the available actions, and
   the canvas shows the page grid.
-- Page grid with thumbnails (best-effort, falls back to page numbers).
+- Page grid with thumbnails (best-effort, falls back to page numbers). Thumbnails render
+  lazily — only pages near the viewport are drawn, a few at a time — so even a large package
+  stays responsive while you scroll.
 - Drag pages to reorder them (or use the hover buttons); rotate a page 90°; remove a
   page or a whole source; click a page to select it.
 - Extract the selected pages into a new PDF.
@@ -132,9 +134,8 @@ Local-first: no uploads, no backend.
 
 ### Not built yet (honest scope)
 
-- Thumbnails for very large, image-heavy packages render on the main thread and can make the page
-  unresponsive for a long time; a slow page can also push an otherwise fast operation past the
-  processing-time limit.
+- Thumbnail rendering is capped per page, but a document with extremely large embedded images
+  can still take a moment per thumbnail; the page stays usable while they draw.
 - Signature *validity* is not checked — detection reports that a signature is present, not whether
   it verifies, nor who signed it.
 
