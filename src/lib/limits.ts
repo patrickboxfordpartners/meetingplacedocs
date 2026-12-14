@@ -1,5 +1,5 @@
 /**
- * Client-side intake limits.
+ * Client-side resource limits.
  *
  * LIMITS holds the shipped defaults; users can adjust them in the Limits
  * dialog. Chosen values are validated against fixed ranges and persisted in
@@ -12,12 +12,18 @@ export interface LimitsConfig {
   maxCombinedBytes: number;
   /** Maximum number of pages across all sources. */
   maxTotalPages: number;
+  /** Maximum wall-clock time per processing operation, in milliseconds. */
+  maxProcessingMs: number;
+  /** Maximum size of each generated PDF, in bytes. */
+  maxOutputBytes: number;
 }
 
 export const LIMITS: LimitsConfig = {
   maxFileBytes: 50 * 1024 * 1024,
   maxCombinedBytes: 150 * 1024 * 1024,
   maxTotalPages: 200,
+  maxProcessingMs: 60_000,
+  maxOutputBytes: 150 * 1024 * 1024,
 };
 
 /** Bounds the Limits dialog accepts. */
@@ -25,6 +31,8 @@ export const LIMIT_RANGES = {
   maxFileBytes: { min: 1024 * 1024, max: 500 * 1024 * 1024 },
   maxCombinedBytes: { min: 1024 * 1024, max: 2048 * 1024 * 1024 },
   maxTotalPages: { min: 1, max: 2000 },
+  maxProcessingMs: { min: 1000, max: 600_000 },
+  maxOutputBytes: { min: 1024 * 1024, max: 500 * 1024 * 1024 },
 } as const;
 
 const STORAGE_KEY = 'pdf-utility.limits';
@@ -37,7 +45,7 @@ function badInt(value: unknown): boolean {
 /** Validate a config; returns user-readable errors, empty when valid. */
 export function validateLimits(config: LimitsConfig): string[] {
   const errors: string[] = [];
-  const { maxFileBytes, maxCombinedBytes, maxTotalPages } = config;
+  const { maxFileBytes, maxCombinedBytes, maxTotalPages, maxProcessingMs, maxOutputBytes } = config;
 
   if (
     badInt(maxFileBytes) ||
@@ -69,6 +77,20 @@ export function validateLimits(config: LimitsConfig): string[] {
   if (!badInt(maxFileBytes) && !badInt(maxCombinedBytes) && maxCombinedBytes < maxFileBytes) {
     errors.push('The combined limit must be at least the per-file limit.');
   }
+  if (
+    badInt(maxProcessingMs) ||
+    maxProcessingMs < LIMIT_RANGES.maxProcessingMs.min ||
+    maxProcessingMs > LIMIT_RANGES.maxProcessingMs.max
+  ) {
+    errors.push('Processing time must be between 1 and 600 seconds (in whole milliseconds).');
+  }
+  if (
+    badInt(maxOutputBytes) ||
+    maxOutputBytes < LIMIT_RANGES.maxOutputBytes.min ||
+    maxOutputBytes > LIMIT_RANGES.maxOutputBytes.max
+  ) {
+    errors.push('Output size must be between 1 and 500 MB (in whole bytes).');
+  }
   return errors;
 }
 
@@ -80,6 +102,9 @@ export function parseLimits(raw: unknown): LimitsConfig | null {
     maxFileBytes: Number(record.maxFileBytes),
     maxCombinedBytes: Number(record.maxCombinedBytes),
     maxTotalPages: Number(record.maxTotalPages),
+    // Preserve settings saved before processing/output limits were introduced.
+    maxProcessingMs: record.maxProcessingMs === undefined ? LIMITS.maxProcessingMs : Number(record.maxProcessingMs),
+    maxOutputBytes: record.maxOutputBytes === undefined ? LIMITS.maxOutputBytes : Number(record.maxOutputBytes),
   };
   if (validateLimits(config).length > 0) return null;
   return config;

@@ -45,6 +45,16 @@ describe('validateLimits', () => {
     const errors = validateLimits({ ...LIMITS, maxCombinedBytes: LIMITS.maxFileBytes - 1 });
     expect(errors).toContain('The combined limit must be at least the per-file limit.');
   });
+
+  it('validates processing-time and output-size bounds and non-integers', () => {
+    for (const key of ['maxProcessingMs', 'maxOutputBytes'] as const) {
+      for (const value of [0, -1, 1.5, NaN, Infinity, LIMIT_RANGES[key].min - 1, LIMIT_RANGES[key].max + 1]) {
+        expect(validateLimits({ ...LIMITS, [key]: value }).length).toBeGreaterThan(0);
+      }
+      expect(validateLimits({ ...LIMITS, [key]: LIMIT_RANGES[key].min })).toEqual([]);
+      expect(validateLimits({ ...LIMITS, [key]: LIMIT_RANGES[key].max })).toEqual([]);
+    }
+  });
 });
 
 describe('parseLimits', () => {
@@ -57,6 +67,11 @@ describe('parseLimits', () => {
     expect(parseLimits('50')).toBeNull();
     expect(parseLimits({ maxFileBytes: LIMITS.maxFileBytes })).toBeNull();
     expect(parseLimits({ ...LIMITS, maxTotalPages: 99999 })).toBeNull();
+  });
+
+  it('migrates the previous three-field settings without losing user choices', () => {
+    expect(parseLimits({ maxFileBytes: 10 * 1024 * 1024, maxCombinedBytes: 20 * 1024 * 1024, maxTotalPages: 25 }))
+      .toEqual({ ...LIMITS, maxFileBytes: 10 * 1024 * 1024, maxCombinedBytes: 20 * 1024 * 1024, maxTotalPages: 25 });
   });
 });
 
@@ -81,6 +96,8 @@ describe('loadLimits / saveLimits', () => {
       ...LIMITS,
       maxFileBytes: 20 * 1024 * 1024,
       maxTotalPages: 300,
+      maxProcessingMs: 120_000,
+      maxOutputBytes: 75 * 1024 * 1024,
     };
     saveLimits(next, store);
     expect(loadLimits(store)).toEqual(next);

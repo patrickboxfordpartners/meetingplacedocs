@@ -16,6 +16,8 @@
  * Everything happens locally — the file is never uploaded.
  */
 
+import { checkOutputSize, ProcessingBudget } from './resources';
+
 export interface DocxConversionResult {
   bytes: Uint8Array;
   pageCount: number;
@@ -75,16 +77,21 @@ export function findCutRow(
 export async function convertDocxToPdf(
   name: string,
   bytes: Uint8Array,
-  onProgress?: DocxProgress
+  onProgress?: DocxProgress,
+  budget = new ProcessingBudget(`Converting "${name}"`),
 ): Promise<DocxConversionResult> {
-  onProgress?.('Loading the converter…');
+  const progress = (stage: string) => {
+    budget.check();
+    onProgress?.(stage);
+  };
+  progress('Loading the converter…');
   const [{ renderAsync }, { default: html2canvas }, { jsPDF }] = await Promise.all([
     import('docx-preview'),
     import('html2canvas'),
     import('jspdf'),
   ]);
 
-  onProgress?.('Rendering the document…');
+  progress('Rendering the document…');
   const host = document.createElement('div');
   host.style.cssText = 'position:fixed;left:-10000px;top:0;';
   const styleHost = document.createElement('div');
@@ -95,6 +102,10 @@ export async function convertDocxToPdf(
   const pageDivs: HTMLDivElement[] = [];
 
   const addPageFromCanvas = (canvas: HTMLCanvasElement, pageWpx: number, pageHpx: number) => {
+    budget.check();
+    if (pageCount >= budget.limits.maxTotalPages) {
+      throw new Error(`"${name}" exceeds the page-count limit (${budget.limits.maxTotalPages} pages total).`);
+    }
     const wPt = pageWpx * PX_TO_PT;
     const hPt = pageHpx * PX_TO_PT;
     const orientation = wPt > hPt ? 'landscape' : 'portrait';
@@ -118,6 +129,10 @@ export async function convertDocxToPdf(
   };
 
   const makePageDiv = (css: CSSStyleDeclaration, pageW: number, pageH: number) => {
+    budget.check();
+    if (pageCount + pageDivs.filter((page) => page.children.length > 0).length >= budget.limits.maxTotalPages) {
+      throw new Error(`"${name}" exceeds the page-count limit (${budget.limits.maxTotalPages} pages total).`);
+    }
     const el = document.createElement('div');
     el.style.cssText =
       'position:fixed;left:-10000px;top:0;box-sizing:border-box;overflow:hidden;background:#ffffff;' +
@@ -130,6 +145,7 @@ export async function convertDocxToPdf(
   try {
     const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
     await renderAsync(buffer, host, styleHost, { inWrapper: true, breakPages: true });
+    budget.check();
 
     const sections = Array.from(host.querySelectorAll('section')) as HTMLElement[];
     if (sections.length === 0) {
@@ -151,7 +167,9 @@ export async function convertDocxToPdf(
       let page = makePageDiv(css, pageW, pageH);
 
       const rasterizeOversized = async (child: HTMLElement) => {
+        budget.check();
         const canvas = await html2canvas(child, { scale: SCALE, backgroundColor: '#ffffff' });
+        budget.check();
         const ctx = canvas.getContext('2d');
         if (!ctx) throw new Error('Canvas is unavailable in this browser.');
         const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
@@ -160,6 +178,7 @@ export async function convertDocxToPdf(
         let y = 0;
         let first = true;
         while (y < canvas.height) {
+          budget.check();
           if (!first) page = makePageDiv(css, pageW, pageH);
           const ideal = Math.min(y + contentHScaled, canvas.height);
           const cut =
@@ -182,6 +201,7 @@ export async function convertDocxToPdf(
       };
 
       for (const child of Array.from(section.children) as HTMLElement[]) {
+        budget.check();
         page.appendChild(child);
         const bottom = child.getBoundingClientRect().bottom - page.getBoundingClientRect().top - padT;
         if (bottom <= contentH + 1) continue;
@@ -193,7 +213,7 @@ export async function convertDocxToPdf(
         }
         const alone = child.getBoundingClientRect().bottom - page.getBoundingClientRect().top - padT;
         if (alone > contentH + 1) {
-          onProgress?.('Splitting an oversized element across pages…');
+          progress('Splitting an oversized element across pages…');
           await rasterizeOversized(child);
         }
       }
@@ -206,8 +226,9 @@ export async function convertDocxToPdf(
           pageEl.remove();
           continue;
         }
-        onProgress?.(`Converting page ${pageCount + 1}…`);
+        progress(`Converting page ${pageCount + 1}…`);
         const canvas = await html2canvas(pageEl, { scale: SCALE, backgroundColor: '#ffffff' });
+        budget.check();
         addPageFromCanvas(canvas, pageW, pageH);
         pageEl.remove();
       }
@@ -217,8 +238,11 @@ export async function convertDocxToPdf(
     if (!pdfRef.current || pageCount === 0) {
       throw new Error('The document produced no pages.');
     }
-    onProgress?.('Assembling the PDF…');
-    return { bytes: new Uint8Array(pdfRef.current.output('arraybuffer')), pageCount };
+    progress('Assembling the PDF…');
+    const output = new Uint8Array(pdfRef.current.output('arraybuffer'));
+    budget.check();
+    checkOutputSize(output, budget.limits);
+    return { bytes: output, pageCount };
   } finally {
     host.remove();
     styleHost.remove();

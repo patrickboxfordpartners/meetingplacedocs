@@ -88,9 +88,13 @@ Local-first: no uploads, no backend.
 - Extract the selected pages into a new PDF.
 - Split at a page boundary into two PDFs.
 - Download the final merged PDF.
-- Client-side limits, configurable in the "Intake limits" dialog: per-file size (default 50 MB),
-  combined input size (default 150 MB), and total pages (default 200). Values are validated and
-  saved in this browser only; they apply the next time files are added.
+- Client-side limits, configurable in the "Resource limits" dialog: per-file size (default 50 MB),
+  combined input size (default 150 MB), total pages (default 200), processing time per operation
+  (default 60 s), and output size per PDF (default 150 MB). Values are validated and saved in this
+  browser only. PDF loading, building, and signing run in a separate worker that is stopped when
+  the time limit is reached. DOCX conversion checks the time limit between rendering steps, so one
+  long browser rendering step can run past it. Output size is checked before any preview or
+  download. These are not memory limits.
 - Signed inputs are detected on load: the warning banner names the files that carry digital
   signatures and how many, and those sources are marked in the sidebar. A PDF built here is a
   new file, so those signatures do not carry over to it.
@@ -128,8 +132,9 @@ Local-first: no uploads, no backend.
 
 ### Not built yet (honest scope)
 
-- Processing-time and output-size limits — the brief asks for these alongside the file, combined,
-  and page limits; only the latter three are enforced.
+- Thumbnails for very large, image-heavy packages render on the main thread and can make the page
+  unresponsive for a long time; a slow page can also push an otherwise fast operation past the
+  processing-time limit.
 - Signature *validity* is not checked — detection reports that a signature is present, not whether
   it verifies, nor who signed it.
 

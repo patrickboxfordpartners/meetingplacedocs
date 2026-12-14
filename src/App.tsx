@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormValues, PageItem, PlacedText, Rotation, SourceDoc } from './lib/types';
 import { pageId, reorderPage, rotatePage, removePages, extractPages, splitPages, movePageRelative } from './lib/model';
-import { buildPdf, loadSource, clearSourceCache, forgetSource } from './lib/builder';
+import { buildPdf, loadSource, signPdf } from './lib/processing';
 import { renderPageToImage, clearThumbnails, releaseDocument } from './lib/thumbnails';
 import { loadLimits, saveLimits, type LimitsConfig } from './lib/limits';
-import { signPdf } from './lib/signing';
+import { ProcessingBudget } from './lib/resources';
 import SignOverlay, { type SignPlacement } from './components/SignOverlay';
 import TextOverlay from './components/TextOverlay';
 import PrintOverlay from './components/PrintOverlay';
@@ -131,6 +131,7 @@ export default function App() {
   const printInputRef = useRef<HTMLInputElement>(null);
   const dragPageRef = useRef<string | null>(null);
   const dragDepth = useRef(0);
+  const intakeBusyRef = useRef(false);
 
   const selectedList = extractPages(pages, selectedIds);
   const edits = { texts, formValues };
@@ -150,7 +151,7 @@ export default function App() {
     setTextBytes(null);
     setTextError(null);
     try {
-      const built = await buildPdf(sources, pages, edits);
+      const built = await buildPdf(sources, pages, edits, limits);
       setTextBytes(built.bytes);
       setTextCount(built.pageCount);
       if (built.warnings.length > 0) setNotes(built.warnings);
@@ -169,8 +170,9 @@ export default function App() {
   })();
 
   async function addFiles(files: File[]) {
-    if (files.length === 0) return;
+    if (files.length === 0 || busy || intakeBusyRef.current) return;
 
+    intakeBusyRef.current = true;
     setBusy(true);
     setErrors([]);
     const newErrors: string[] = [];
@@ -204,29 +206,36 @@ export default function App() {
       }
 
       try {
+        const budget = new ProcessingBudget(`Loading "${name}"`, limits);
         const bytes = new Uint8Array(await file.arrayBuffer());
+        budget.check();
         let source: SourceDoc;
         if (isDocx) {
           setConverting(`Converting "${name}"…`);
           try {
             const converted = await convertDocxToPdf(name, bytes, (stage) =>
-              setConverting(`"${name}" — ${stage}`)
+              setConverting(`"${name}" — ${stage}`),
+              budget,
             );
-            source = await loadSource(convertedName(name), converted.bytes);
-            conversionNotes.push(
-              `"${name}" was converted to PDF in your browser. Pages are images — text is not selectable and form fields do not carry over. For real text, use the DOCX print view.`
-            );
+            source = await loadSource(convertedName(name), converted.bytes, limits, budget);
           } finally {
             setConverting(null);
           }
         } else {
-          source = await loadSource(name, bytes);
+          source = await loadSource(name, bytes, limits, budget);
+        }
+        if (projectedBytes + source.bytes.byteLength > limits.maxCombinedBytes) {
+          newErrors.push(`"${name}" would exceed the combined input limit (${limits.maxCombinedBytes / MB} MB) after conversion.`);
+          continue;
         }
         if (projectedPages + source.pageCount > limits.maxTotalPages) {
           newErrors.push(`"${name}" would exceed the page-count limit (${limits.maxTotalPages} pages total).`);
           continue;
         }
         newSources.push(source);
+        if (isDocx) conversionNotes.push(
+          `"${name}" was converted to PDF in your browser. Pages are images — text is not selectable and form fields do not carry over. For real text, use the DOCX print view.`
+        );
         newPages.push(
           ...source.pageRotations.map((rotation, i) => ({
             id: pageId(source.id, i),
@@ -236,7 +245,7 @@ export default function App() {
             originalRotation: rotation,
           }))
         );
-        projectedBytes += file.size;
+        projectedBytes += source.bytes.byteLength;
         projectedPages += source.pageCount;
       } catch (err) {
         newErrors.push((err as Error).message ?? `Could not load "${name}".`);
@@ -255,6 +264,7 @@ export default function App() {
     }
     setErrors(newErrors);
     setBusy(false);
+    intakeBusyRef.current = false;
   }
 
   // Files dropped anywhere on the window add to the working set; without the
@@ -303,7 +313,6 @@ export default function App() {
     setSources((prev) => {
       const orphaned = prev.filter((s) => !live.has(s.id));
       for (const s of orphaned) {
-        forgetSource(s.id);
         void releaseDocument(s.id);
       }
       return prev.filter((s) => live.has(s.id));
@@ -314,7 +323,6 @@ export default function App() {
     setSources([]);
     setPages([]);
     setSelectedIds(new Set());
-    clearSourceCache();
     void clearThumbnails();
     setErrors([]);
     setSignatureResult(null);
@@ -355,7 +363,7 @@ export default function App() {
     setSignOpen(true);
     setBuildingPreview(true);
     try {
-      const built = await buildPdf(sources, pages, edits);
+      const built = await buildPdf(sources, pages, edits, limits);
       setPreparedBytes(built.bytes);
       setPreparedPageCount(built.pageCount);
       if (built.warnings.length > 0) setNotes(built.warnings);
@@ -402,7 +410,7 @@ export default function App() {
         signerName: signerName || undefined,
         signaturePng: signaturePng ?? undefined,
         placements: Object.values(placements).map((p) => ({ pageIndex: p.pageIndex, rect: p.rect })),
-      });
+      }, limits);
       downloadBytes(result.bytes, 'pdf-utility-signed.pdf');
       setSignatureResult({
         level: result.level,
@@ -503,7 +511,7 @@ export default function App() {
     setBusy(true);
     setErrors([]);
     try {
-      const built = await buildPdf(sources, pages, edits);
+      const built = await buildPdf(sources, pages, edits, limits);
       downloadBytes(built.bytes, 'pdf-utility-final.pdf');
       setNotes(built.warnings);
     } catch (err) {
@@ -518,7 +526,7 @@ export default function App() {
     setBusy(true);
     setErrors([]);
     try {
-      const built = await buildPdf(sources, selectedList, edits);
+      const built = await buildPdf(sources, selectedList, edits, limits);
       downloadBytes(built.bytes, `pdf-utility-extract-${selectedList.length}p.pdf`);
       setNotes(built.warnings);
     } catch (err) {
@@ -533,7 +541,7 @@ export default function App() {
     setBusy(true);
     setErrors([]);
     try {
-      const built = await buildPdf(sources, [page], edits);
+      const built = await buildPdf(sources, [page], edits, limits);
       downloadBytes(built.bytes, `pdf-utility-page-${displayNumber}.pdf`);
       setNotes(built.warnings);
     } catch (err) {
@@ -553,9 +561,9 @@ export default function App() {
     setBusy(true);
     setErrors([]);
     try {
-      const a = await buildPdf(sources, first, edits);
+      const a = await buildPdf(sources, first, edits, limits);
+      const b = await buildPdf(sources, second, edits, limits);
       downloadBytes(a.bytes, 'pdf-utility-part-1.pdf');
-      const b = await buildPdf(sources, second, edits);
       downloadBytes(b.bytes, 'pdf-utility-part-2.pdf');
       setNotes([...a.warnings, ...b.warnings]);
     } catch (err) {
@@ -736,7 +744,7 @@ export default function App() {
             {limits.maxFileBytes / MB} MB per file, {limits.maxCombinedBytes / MB} MB total
           </p>
           <button className="limits-link" onClick={() => setLimitsOpen(true)}>
-            ⚙ Intake limits…
+            Resource limits…
           </button>
 
           <h3>Actions</h3>

@@ -1,7 +1,5 @@
 /**
- * Intake-limits settings. Values are validated against fixed ranges, saved
- * to this browser's localStorage, and enforced the next time files are
- * added. Nothing is uploaded.
+ * Resource settings are saved in this browser only.
  */
 import { useEffect, useState } from 'react';
 import { LIMITS, LIMIT_RANGES, validateLimits, type LimitsConfig } from '../lib/limits';
@@ -21,6 +19,8 @@ export default function LimitsDialog({ limits, currentBytes, currentPageCount, o
   const [fileMB, setFileMB] = useState(String(limits.maxFileBytes / MB));
   const [combinedMB, setCombinedMB] = useState(String(limits.maxCombinedBytes / MB));
   const [pages, setPages] = useState(String(limits.maxTotalPages));
+  const [seconds, setSeconds] = useState(String(limits.maxProcessingMs / 1000));
+  const [outputMB, setOutputMB] = useState(String(limits.maxOutputBytes / MB));
 
   useEffect(() => {
     const prev = document.body.style.overflow;
@@ -38,7 +38,9 @@ export default function LimitsDialog({ limits, currentBytes, currentPageCount, o
   const draft: LimitsConfig = {
     maxFileBytes: Math.round(Number(fileMB) * MB),
     maxCombinedBytes: Math.round(Number(combinedMB) * MB),
-    maxTotalPages: Math.round(Number(pages)),
+    maxTotalPages: Number(pages),
+    maxProcessingMs: Number(seconds) * 1000,
+    maxOutputBytes: Number(outputMB) * MB,
   };
   const errors = validateLimits(draft);
   const valid = errors.length === 0;
@@ -49,15 +51,17 @@ export default function LimitsDialog({ limits, currentBytes, currentPageCount, o
     setFileMB(String(LIMITS.maxFileBytes / MB));
     setCombinedMB(String(LIMITS.maxCombinedBytes / MB));
     setPages(String(LIMITS.maxTotalPages));
+    setSeconds(String(LIMITS.maxProcessingMs / 1000));
+    setOutputMB(String(LIMITS.maxOutputBytes / MB));
   }
 
   return (
     <div className="sign-overlay">
-      <div className="sign-modal limits-modal" role="dialog" aria-modal="true" aria-label="Intake limits">
+      <div className="sign-modal limits-modal" role="dialog" aria-modal="true" aria-label="Resource limits">
         <header className="sign-modal-header">
           <div>
-            <h2>Intake limits</h2>
-            <p className="sign-modal-sub">Applied when files are added — saved in this browser only</p>
+            <h2>Resource limits</h2>
+            <p className="sign-modal-sub">Applied to the next operation — saved in this browser only</p>
           </div>
           <button className="icon-close" onClick={onClose} aria-label="Close limits" title="Close">
             ✕
@@ -95,6 +99,32 @@ export default function LimitsDialog({ limits, currentBytes, currentPageCount, o
               onChange={(e) => setPages(e.target.value)}
             />
           </label>
+
+          <label className="sign-field">
+            Processing time per operation (seconds)
+            <input
+              type="number"
+              min={LIMIT_RANGES.maxProcessingMs.min / 1000}
+              max={LIMIT_RANGES.maxProcessingMs.max / 1000}
+              value={seconds}
+              onChange={(e) => setSeconds(e.target.value)}
+            />
+          </label>
+          <label className="sign-field">
+            Output size per PDF (MB)
+            <input
+              type="number"
+              min={LIMIT_RANGES.maxOutputBytes.min / MB}
+              max={LIMIT_RANGES.maxOutputBytes.max / MB}
+              value={outputMB}
+              onChange={(e) => setOutputMB(e.target.value)}
+            />
+          </label>
+          <p className="side-hint">
+            PDF loading, building, and signing stop when time runs out. DOCX conversion checks
+            time between rendering steps; a single browser rendering step cannot be interrupted.
+            Output size is checked after generation, before preview or download. These are not memory limits.
+          </p>
 
           {errors.length > 0 && (
             <ul className="limits-errors" role="alert">
