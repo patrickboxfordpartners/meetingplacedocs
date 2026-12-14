@@ -110,18 +110,14 @@ function ReviewPage({
   pageNumber: number;
 }) {
   const [img, setImg] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
-  const [visible, setVisible] = useState(false);
+  const [failedKey, setFailedKey] = useState<string | null>(null);
+  const [visible, setVisible] = useState(() => typeof IntersectionObserver === 'undefined');
   const hostRef = useRef<HTMLDivElement>(null);
 
   // Render only near the viewport, like the page grid.
   useEffect(() => {
     const el = hostRef.current;
-    if (!el) return;
-    if (typeof IntersectionObserver === 'undefined') {
-      setVisible(true);
-      return;
-    }
+    if (!el || typeof IntersectionObserver === 'undefined') return;
     const observer = new IntersectionObserver(
       (entries) => setVisible(entries.some((e) => e.isIntersecting)),
       { rootMargin: '400px 0px' }
@@ -130,11 +126,13 @@ function ReviewPage({
     return () => observer.disconnect();
   }, []);
 
+  const renderKey = cacheKey + '|' + pageIndex;
+  const failed = failedKey === renderKey;
+
   useEffect(() => {
     if (!visible) return;
     let cancelled = false;
     const controller = new AbortController();
-    setFailed(false);
     renderPageToImage(cacheKey, bytes, pageIndex, TARGET_WIDTH, undefined, controller.signal)
       .then((url) => {
         if (!cancelled) setImg(url);
@@ -142,13 +140,13 @@ function ReviewPage({
       .catch((err) => {
         if (cancelled || (err as Error)?.name === 'AbortError') return;
         setImg(null);
-        setFailed(true);
+        setFailedKey(renderKey);
       });
     return () => {
       cancelled = true;
       controller.abort();
     };
-  }, [visible, cacheKey, bytes, pageIndex]);
+  }, [visible, cacheKey, bytes, pageIndex, renderKey]);
 
   return (
     <div className="page-figure">

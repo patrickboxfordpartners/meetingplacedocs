@@ -48,19 +48,15 @@ function PageThumb({
   rotation: Rotation;
 }) {
   const [img, setImg] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
-  const [visible, setVisible] = useState(false);
+  const [failedKey, setFailedKey] = useState<string | null>(null);
+  const [visible, setVisible] = useState(() => typeof IntersectionObserver === 'undefined');
   const hostRef = useRef<HTMLDivElement>(null);
 
   // Only pages near the viewport render: drawing every page of a large,
   // image-heavy package at once locks the main thread for minutes.
   useEffect(() => {
     const el = hostRef.current;
-    if (!el) return;
-    if (typeof IntersectionObserver === 'undefined') {
-      setVisible(true);
-      return;
-    }
+    if (!el || typeof IntersectionObserver === 'undefined') return;
     const observer = new IntersectionObserver(
       (entries) => setVisible(entries.some((e) => e.isIntersecting)),
       { rootMargin: '300px 0px' }
@@ -69,13 +65,17 @@ function PageThumb({
     return () => observer.disconnect();
   }, []);
 
+  // Failure is derived per render input, so a rotation or source change
+  // resets it without a synchronous setState inside the effect.
+  const renderKey = cacheKey + '|' + pageIndex + '|' + rotation;
+  const failed = failedKey === renderKey;
+
   // The previous image stays up while a rotated one renders, so rotating
   // does not flash the loading placeholder.
   useEffect(() => {
     if (!visible) return;
     let cancelled = false;
     const controller = new AbortController();
-    setFailed(false);
     renderPageToImage(cacheKey, bytes, pageIndex, 260, rotation, controller.signal)
       .then((dataUrl) => {
         if (!cancelled) setImg(dataUrl);
@@ -83,13 +83,13 @@ function PageThumb({
       .catch((err) => {
         if (cancelled || (err as Error)?.name === 'AbortError') return;
         setImg(null);
-        setFailed(true);
+        setFailedKey(renderKey);
       });
     return () => {
       cancelled = true;
       controller.abort();
     };
-  }, [visible, cacheKey, bytes, pageIndex, rotation]);
+  }, [visible, cacheKey, bytes, pageIndex, rotation, renderKey]);
 
   return (
     <div className="thumb" ref={hostRef}>
@@ -302,7 +302,9 @@ export default function App() {
   // Files dropped anywhere on the window add to the working set; without the
   // preventDefault the browser would navigate to the file and lose everything.
   const addFilesRef = useRef(addFiles);
-  addFilesRef.current = addFiles;
+  useEffect(() => {
+    addFilesRef.current = addFiles;
+  });
   useEffect(() => {
     const hasFiles = (e: DragEvent) => !!e.dataTransfer?.types.includes('Files');
     const enter = (e: DragEvent) => {

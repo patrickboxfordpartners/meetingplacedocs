@@ -89,7 +89,8 @@ export async function signPdf(sourceBytes: Uint8Array, spec: SignSpec): Promise<
     throw new Error(
       `Could not read the signing certificate (.p12/.pfx): ${
         (err as Error)?.message ?? 'invalid file or password'
-      }. Check the file and password.`
+      }. Check the file and password.`,
+      { cause: err }
     );
   }
 
@@ -133,7 +134,8 @@ export async function signPdf(sourceBytes: Uint8Array, spec: SignSpec): Promise<
         throw new Error(
           `Could not draw the signature on page ${p.pageIndex + 1}: ${
             (err as Error)?.message ?? 'unknown drawing error'
-          }. Draw your signature again and try once more.`
+          }. Draw your signature again and try once more.`,
+          { cause: err }
         );
       }
     }
@@ -153,10 +155,11 @@ export async function signPdf(sourceBytes: Uint8Array, spec: SignSpec): Promise<
     if (tsaUrl) {
       throw new Error(
         `Signature could not be completed with timestamping: ${message}. ` +
-          'If the timestamp authority is unreachable or rejects the request, try leaving the timestamp URL empty for a basic signature.'
+          'If the timestamp authority is unreachable or rejects the request, try leaving the timestamp URL empty for a basic signature.',
+        { cause: err }
       );
     }
-    throw new Error(`Could not sign the PDF: ${message}`);
+    throw new Error(`Could not sign the PDF: ${message}`, { cause: err });
   }
 
   return {

@@ -69,11 +69,13 @@ export default function TextOverlay(props: Props) {
 
   const selected = draft.find((i) => i.id === selectedId) ?? null;
 
-  editorRef.current = {
-    text: selected ? selected.text : editorText,
-    size: selected ? selected.size : editorSize,
-    cover: selected ? selected.cover : coverMode ? coverColor : undefined,
-  };
+  useEffect(() => {
+    editorRef.current = {
+      text: selected ? selected.text : editorText,
+      size: selected ? selected.size : editorSize,
+      cover: selected ? selected.cover : coverMode ? coverColor : undefined,
+    };
+  });
 
   // Lock body scroll and support Escape while the overlay is open.
   useEffect(() => {
@@ -105,7 +107,7 @@ export default function TextOverlay(props: Props) {
       const d = dragRef.current!;
       const pageIndex = Number(el.dataset.textPage);
       const bounds = el.getBoundingClientRect();
-      let fw = d.fw;
+      const fw = d.fw;
       let fh = d.fh;
       if (d.kind === 'new') {
         // Height follows the text: one line-height per line, clamped sane.
@@ -158,7 +160,7 @@ export default function TextOverlay(props: Props) {
       window.removeEventListener('pointerup', up);
       window.removeEventListener('pointercancel', up);
     };
-  }, [drag]);
+  }, [drag, props.pageIds]);
 
   const startNewDrag = useCallback(() => {
     ghostRef.current = null;

@@ -2,12 +2,12 @@ name: CI
 
 on:
   push:
-    branches: ["arena/47fac509-meetingplacedocs", "main"]
+    branches: ["main"]
   pull_request:
 
 jobs:
   ci:
-    name: typecheck · test · build
+    name: lint · typecheck · test · build
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -21,6 +21,9 @@ jobs:
 
       - name: Install
         run: npm ci
+
+      - name: Lint
+        run: npm run lint
 
       - name: Typecheck
         run: npm run typecheck
