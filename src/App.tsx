@@ -3,11 +3,12 @@ import type { FormValues, PageItem, PlacedText, Rotation, SourceDoc } from './li
 import { pageId, reorderPage, rotatePage, removePages, extractPages, splitPages, movePageRelative } from './lib/model';
 import { buildPdf, loadSource, clearSourceCache, forgetSource } from './lib/builder';
 import { renderPageToImage, clearThumbnails, releaseDocument } from './lib/thumbnails';
-import { LIMITS } from './lib/limits';
+import { loadLimits, saveLimits, type LimitsConfig } from './lib/limits';
 import { signPdf } from './lib/signing';
 import SignOverlay, { type SignPlacement } from './components/SignOverlay';
 import TextOverlay from './components/TextOverlay';
 import PrintOverlay from './components/PrintOverlay';
+import LimitsDialog from './components/LimitsDialog';
 import { convertDocxToPdf, convertedName, isDocName, isDocxName } from './lib/docx';
 
 const MB = 1024 * 1024;
@@ -124,6 +125,8 @@ export default function App() {
   const [notes, setNotes] = useState<string[]>([]);
   const [converting, setConverting] = useState<string | null>(null);
   const [printDoc, setPrintDoc] = useState<{ name: string; bytes: Uint8Array } | null>(null);
+  const [limits, setLimits] = useState<LimitsConfig>(() => loadLimits());
+  const [limitsOpen, setLimitsOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const printInputRef = useRef<HTMLInputElement>(null);
   const dragPageRef = useRef<string | null>(null);
@@ -190,13 +193,13 @@ export default function App() {
         newErrors.push(`"${name}" is not a PDF or DOCX. Only those formats are accepted for now.`);
         continue;
       }
-      if (file.size > LIMITS.maxFileBytes) {
-        newErrors.push(`"${name}" is ${(file.size / MB).toFixed(1)} MB — the per-file limit is ${LIMITS.maxFileBytes / MB} MB.`);
+      if (file.size > limits.maxFileBytes) {
+        newErrors.push(`"${name}" is ${(file.size / MB).toFixed(1)} MB — the per-file limit is ${limits.maxFileBytes / MB} MB.`);
         continue;
       }
       // Reject as soon as the combined input would exceed the limit.
-      if (projectedBytes + file.size > LIMITS.maxCombinedBytes) {
-        newErrors.push(`"${name}" would exceed the combined input limit (${LIMITS.maxCombinedBytes / MB} MB).`);
+      if (projectedBytes + file.size > limits.maxCombinedBytes) {
+        newErrors.push(`"${name}" would exceed the combined input limit (${limits.maxCombinedBytes / MB} MB).`);
         continue;
       }
 
@@ -219,8 +222,8 @@ export default function App() {
         } else {
           source = await loadSource(name, bytes);
         }
-        if (projectedPages + source.pageCount > LIMITS.maxTotalPages) {
-          newErrors.push(`"${name}" would exceed the page-count limit (${LIMITS.maxTotalPages} pages total).`);
+        if (projectedPages + source.pageCount > limits.maxTotalPages) {
+          newErrors.push(`"${name}" would exceed the page-count limit (${limits.maxTotalPages} pages total).`);
           continue;
         }
         newSources.push(source);
@@ -562,8 +565,16 @@ export default function App() {
     }
   }
 
+  function handleSaveLimits(next: LimitsConfig) {
+    setLimits(next);
+    saveLimits(next);
+    setLimitsOpen(false);
+  }
+
   const sourceById = new Map(sources.map((s) => [s.id, s]));
   const totalFields = sources.reduce((n, s) => n + (s.formFields?.length ?? 0), 0);
+  const signedSources = sources.filter((s) => (s.signedSignatureCount ?? 0) > 0);
+  const signedTotal = signedSources.reduce((n, s) => n + (s.signedSignatureCount ?? 0), 0);
 
   return (
     <div className="app">
@@ -592,12 +603,17 @@ export default function App() {
         </div>
       </header>
 
-      {sources.length > 0 && (
+      {signedSources.length > 0 && (
         <div className="banner warn" role="note">
           <span className="icon">⚠</span>
           <span>
-            <strong>Existing digital signatures may be invalidated</strong> by merging, rotating, or
-            removing pages. The utility never alters the source files — every action produces a new PDF.
+            <strong>
+              {signedSources.map((s) => `"${s.name}"`).join(', ')}{' '}
+              {signedSources.length === 1 ? 'carries' : 'carry'} {signedTotal} digital{' '}
+              {signedTotal === 1 ? 'signature' : 'signatures'}
+            </strong>{' '}
+            — any PDF built here is a new file, and those signatures do not carry over to it. The
+            source files are never modified. Sign the output again if you need a signed document.
           </span>
         </div>
       )}
@@ -665,7 +681,10 @@ export default function App() {
                 PDF
               </span>
               <span className="src-info">
-                <b title={s.name}>{s.name}</b>
+                <b title={s.name}>
+                  {s.name}
+                  {(s.signedSignatureCount ?? 0) > 0 && <span className="src-signed">signed</span>}
+                </b>
                 <span>
                   {s.pageCount} page{s.pageCount === 1 ? '' : 's'} · {formatSize(s.bytes.byteLength)}
                 </span>
@@ -714,8 +733,11 @@ export default function App() {
           />
           <p className="side-hint">
             or drop files anywhere on the window — PDF or DOCX (auto-converted to image pages),{' '}
-            {LIMITS.maxFileBytes / MB} MB per file, {LIMITS.maxCombinedBytes / MB} MB total
+            {limits.maxFileBytes / MB} MB per file, {limits.maxCombinedBytes / MB} MB total
           </p>
+          <button className="limits-link" onClick={() => setLimitsOpen(true)}>
+            ⚙ Intake limits…
+          </button>
 
           <h3>Actions</h3>
           <button className="act on">
@@ -1023,6 +1045,16 @@ export default function App() {
 
       {printDoc && (
         <PrintOverlay fileName={printDoc.name} bytes={printDoc.bytes} onClose={() => setPrintDoc(null)} />
+      )}
+
+      {limitsOpen && (
+        <LimitsDialog
+          limits={limits}
+          currentBytes={sources.reduce((n, s) => n + s.bytes.byteLength, 0)}
+          currentPageCount={pages.length}
+          onSave={handleSaveLimits}
+          onClose={() => setLimitsOpen(false)}
+        />
       )}
 
       {textOpen && (

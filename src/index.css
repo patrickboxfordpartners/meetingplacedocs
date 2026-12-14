@@ -813,3 +813,55 @@ body {
   border: 1px solid #94a3b8;
   border-radius: 2px;
 }
+
+/* Limits dialog + signed-source chip */
+.limits-modal {
+  max-width: 470px;
+  width: min(470px, 94vw);
+}
+.limits-body {
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px 22px;
+}
+.limits-errors {
+  margin: 0;
+  padding: 8px 10px 8px 26px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: #b91c1c;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  border-radius: 8px;
+  list-style: disc;
+}
+.limits-link {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+  padding: 6px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #fff;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+}
+.limits-link:hover {
+  border-color: #2563eb;
+  color: #1d4ed8;
+}
+.src-signed {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #fef3c7;
+  border: 1px solid #fcd34d;
+  color: #92400e;
+  font-size: 10px;
+  font-weight: 600;
+  vertical-align: middle;
+}

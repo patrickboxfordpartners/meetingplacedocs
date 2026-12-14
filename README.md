@@ -88,7 +88,12 @@ Local-first: no uploads, no backend.
 - Extract the selected pages into a new PDF.
 - Split at a page boundary into two PDFs.
 - Download the final merged PDF.
-- Client-side limits: 50 MB per file, 150 MB combined, 200 pages total.
+- Client-side limits, configurable in the "Intake limits" dialog: per-file size (default 50 MB),
+  combined input size (default 150 MB), and total pages (default 200). Values are validated and
+  saved in this browser only; they apply the next time files are added.
+- Signed inputs are detected on load: the warning banner names the files that carry digital
+  signatures and how many, and those sources are marked in the sidebar. A PDF built here is a
+  new file, so those signatures do not carry over to it.
 - Clear user-readable errors for malformed, encrypted, or oversized input.
 - Sign the prepared PDF locally with a local identity certificate (.p12/.pfx) — in the browser,
   right here, no external service. The signing flow opens as a prompt with a live preview of the
@@ -123,8 +128,10 @@ Local-first: no uploads, no backend.
 
 ### Not built yet (honest scope)
 
-- Configurable limits UI — limits are constants in `src/lib/limits.ts`.
-- Digital-signature detection UI — the UI warns you that signed PDFs may be invalidated.
+- Processing-time and output-size limits — the brief asks for these alongside the file, combined,
+  and page limits; only the latter three are enforced.
+- Signature *validity* is not checked — detection reports that a signature is present, not whether
+  it verifies, nor who signed it.
 
 ## Non-goals and integration rules
 

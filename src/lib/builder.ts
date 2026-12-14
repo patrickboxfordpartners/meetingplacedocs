@@ -2,6 +2,7 @@ import { PDF } from '@libpdf/core';
 import type { FormValues, PageItem, PlacedText, Rotation, SourceDoc } from './types';
 import { clampRotation } from './model';
 import { detectFormFields, applyFormToOutput } from './forms';
+import { detectSignedSignatureCount } from './signatures';
 import { drawPlacedText } from './text-draw';
 
 /**
@@ -62,6 +63,17 @@ export async function loadSource(fileName: string, bytes: Uint8Array): Promise<S
     formFields = undefined;
   }
 
+  // Signed signature fields are detected so the UI can warn that a built
+  // output does not carry them over. Like form detection, failure must not
+  // reject the file — it only means the warning cannot be shown.
+  let signedSignatureCount: number | undefined;
+  try {
+    const count = await detectSignedSignatureCount(pdf);
+    signedSignatureCount = count > 0 ? count : undefined;
+  } catch {
+    signedSignatureCount = undefined;
+  }
+
   return {
     id: makeSourceId(),
     name: fileName,
@@ -69,6 +81,7 @@ export async function loadSource(fileName: string, bytes: Uint8Array): Promise<S
     pageCount,
     pageRotations,
     formFields,
+    signedSignatureCount,
   };
 }
 

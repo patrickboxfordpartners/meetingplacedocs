@@ -38,6 +38,8 @@ export interface SourceDoc {
   pageRotations: Rotation[];
   /** Fillable AcroForm fields detected on load (empty when the file has none). */
   formFields?: FormFieldMeta[];
+  /** Signed signature fields detected on load (absent when none are signed). */
+  signedSignatureCount?: number;
 }
 
 /** A single page in the working set. Identities never change for a given source page. */
