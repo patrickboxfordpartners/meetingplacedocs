@@ -3,10 +3,10 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Meeting Place Docs — Coming Soon</title>
+    <title>Counterpart — Coming Soon</title>
     <meta
       name="description"
-      content="Meeting Place Docs: prepare, organize, and sign PDF document packages entirely in your browser. Nothing is ever uploaded. Coming soon from Boxford Partners."
+      content="Counterpart: prepare, organize, and sign PDF document packages entirely in your browser. Nothing is ever uploaded. Coming soon from Boxford Partners."
     />
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📄</text></svg>" />
     <style>
@@ -155,7 +155,7 @@
   <body>
     <main>
       <span class="eyebrow">Coming soon</span>
-      <h1>Meeting Place Docs</h1>
+      <h1>Counterpart</h1>
       <p class="lede">
         Prepare, organize, and sign PDF document packages <b>entirely in your browser</b>.
         Your documents never leave your machine — no uploads, no servers, no copies.
@@ -180,7 +180,7 @@
         </div>
         <p class="signup-note" id="signup-note" role="status"></p>
       </form>
-      <p class="note">Meeting Place Docs is a Boxford Partners product, currently in early access.</p>
+      <p class="note">Counterpart is a Boxford Partners product, currently in early access.</p>
     </main>
     <script>
       // Delivery target for early-access signups.
@@ -210,7 +210,7 @@
               headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
               body: JSON.stringify({
                 access_key: WEB3FORMS_ACCESS_KEY,
-                subject: 'Meeting Place Docs — early access request',
+                subject: 'Counterpart — early access request',
                 email: address,
               }),
             });
@@ -222,9 +222,9 @@
             // Fall through to the mail-client path below.
           }
         }
-        const subject = encodeURIComponent('Meeting Place Docs — early access request');
+        const subject = encodeURIComponent('Counterpart — early access request');
         const body = encodeURIComponent(
-          'Hi,\n\nPlease let me know when Meeting Place Docs is available.\n\nMy email: ' + address + '\n'
+          'Hi,\n\nPlease let me know when Counterpart is available.\n\nMy email: ' + address + '\n'
         );
         note.textContent = 'Opening your email app to complete the sign-up…';
         window.location.href = 'mailto:' + OWNER_EMAIL + '?subject=' + subject + '&body=' + body;

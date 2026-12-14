@@ -453,14 +453,14 @@ export default function App() {
         signaturePng: signaturePng ?? undefined,
         placements: Object.values(placements).map((p) => ({ pageIndex: p.pageIndex, rect: p.rect })),
       }, limits);
-      downloadBytes(result.bytes, 'pdf-utility-signed.pdf');
+      downloadBytes(result.bytes, 'counterpart-signed.pdf');
       setSignatureResult({
         level: result.level,
         reason: result.reason,
         location: result.location,
         signedAt: result.signedAt,
         bytes: result.bytes,
-        fileName: 'pdf-utility-signed.pdf',
+        fileName: 'counterpart-signed.pdf',
       });
       setErrors([]);
       // Clear the password and certificate from memory state immediately.
@@ -582,7 +582,7 @@ export default function App() {
 
   function handleReviewDownload() {
     if (!reviewBytes) return;
-    downloadBytes(reviewBytes, 'pdf-utility-final.pdf');
+    downloadBytes(reviewBytes, 'counterpart-final.pdf');
     if (reviewWarnings.length > 0) setNotes(reviewWarnings);
     closeReview();
   }
@@ -604,7 +604,7 @@ export default function App() {
     setErrors([]);
     try {
       const built = await buildPdf(sources, selectedList, edits, limits);
-      downloadBytes(built.bytes, `pdf-utility-extract-${selectedList.length}p.pdf`);
+      downloadBytes(built.bytes, `counterpart-extract-${selectedList.length}p.pdf`);
       setNotes(built.warnings);
     } catch (err) {
       setErrors([(err as Error).message ?? 'Failed to extract the selected pages.']);
@@ -623,7 +623,7 @@ export default function App() {
     setErrors([]);
     try {
       const built = await buildPdf(sources, [page], edits, limits);
-      downloadBytes(built.bytes, `pdf-utility-page-${displayNumber}.pdf`);
+      downloadBytes(built.bytes, `counterpart-page-${displayNumber}.pdf`);
       setNotes(built.warnings);
     } catch (err) {
       setErrors([(err as Error).message ?? 'Failed to extract the page.']);
@@ -648,8 +648,8 @@ export default function App() {
     try {
       const a = await buildPdf(sources, first, edits, limits);
       const b = await buildPdf(sources, second, edits, limits);
-      downloadBytes(a.bytes, 'pdf-utility-part-1.pdf');
-      downloadBytes(b.bytes, 'pdf-utility-part-2.pdf');
+      downloadBytes(a.bytes, 'counterpart-part-1.pdf');
+      downloadBytes(b.bytes, 'counterpart-part-2.pdf');
       setNotes([...a.warnings, ...b.warnings]);
     } catch (err) {
       setErrors([(err as Error).message ?? 'Failed to split the PDF.']);
