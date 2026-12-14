@@ -32,6 +32,27 @@ export function reorderPage(
   return next;
 }
 
+/**
+ * Move a page to just before or after another page. Returns the input array
+ * when the move is a no-op. Input is never mutated.
+ */
+export function movePageRelative(
+  pages: PageItem[],
+  id: string,
+  targetId: string,
+  place: 'before' | 'after'
+): PageItem[] {
+  const from = pages.findIndex((p) => p.id === id);
+  const to = pages.findIndex((p) => p.id === targetId);
+  if (from < 0 || to < 0 || from === to) return pages;
+  const next = pages.slice();
+  const [item] = next.splice(from, 1);
+  let insert = next.findIndex((p) => p.id === targetId);
+  if (place === 'after') insert += 1;
+  next.splice(insert, 0, item);
+  return next;
+}
+
 /** Rotate a page 90° clockwise. */
 export function rotatePage(pages: PageItem[], id: string): PageItem[] {
   return pages.map((p) =>

@@ -75,10 +75,13 @@ Stack: TypeScript · React (Vite) · [`@libpdf/core`](https://www.npmjs.com/pack
 
 ### What is built
 
-- Add one or more PDF files (draggable or pick-file); each file is loaded and validated
-  against @libpdf/core before it enters the working set.
-- Page list with thumbnails (best-effort, falls back to page numbers).
-- Rotate a page 90°; move a page up/down; remove a page.
+- Add one or more PDF files (drop anywhere on the window, or pick from the sidebar);
+  each file is loaded and validated against @libpdf/core before it enters the working set.
+- Workspace layout: a sidebar lists the loaded sources and the available actions, and
+  the canvas shows the page grid.
+- Page grid with thumbnails (best-effort, falls back to page numbers).
+- Drag pages to reorder them (or use the hover buttons); rotate a page 90°; remove a
+  page or a whole source; click a page to select it.
 - Extract the selected pages into a new PDF.
 - Split at a page boundary into two PDFs.
 - Download the final merged PDF.
