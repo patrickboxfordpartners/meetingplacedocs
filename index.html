@@ -205,10 +205,11 @@
         }
         if (WEB3FORMS_ACCESS_KEY) {
           try {
+            // Form-encoded (a CORS "simple request"): no preflight, the
+            // most compatible way to reach the relay from any browser.
             const res = await fetch('https://api.web3forms.com/submit', {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-              body: JSON.stringify({
+              body: new URLSearchParams({
                 access_key: WEB3FORMS_ACCESS_KEY,
                 subject: 'Counterpart — early access request',
                 email: address,
